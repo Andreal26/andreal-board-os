@@ -129,6 +129,17 @@ export const METRICS: Metric[] = [
   // ── HR
   { id: 'hr_headcount', label: 'Headcount', dept: 'hr', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
     help: 'Active, probation and notice-period employees.', compute: (d) => d.hr.filter(hrActive).length },
+  { id: 'hr_on_leave_today', label: 'On leave today', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Marked Leave or Half Day for today in the attendance sheet.', compute: (d) => d.hr.filter((r) => hrActive(r) && ['Leave', 'Half Day'].includes(r.todayStatus)).length },
+  { id: 'hr_wfh_today', label: 'WFH / on duty today', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Marked WFH or OD for today in the attendance sheet.', compute: (d) => d.hr.filter((r) => hrActive(r) && ['WFH', 'OD'].includes(r.todayStatus)).length },
+  { id: 'hr_leaves_month', label: 'Leave days this month', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Total leave days taken this month (half day = 0.5).', compute: (d) => sum(d.hr.filter(hrActive), 'leavesThisMonth') },
+  { id: 'hr_low_leave', label: 'No leave balance left', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Employees with 0 or less leave balance, or extra leave beyond their balance.',
+    compute: (d) => d.hr.filter((r) => hrActive(r) && ((r.leaveBalance !== undefined && r.leaveBalance !== null && Number(r.leaveBalance) <= 0) || Number(r.extraLeave) > 0)).length },
+  { id: 'hr_new_hires', label: 'New hires', dept: 'hr', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'People on the hiring sheet.', compute: (d) => d.hr.filter((r) => hrActive(r) && r.newHire === 'Yes').length },
   { id: 'hr_people_cost', label: 'Monthly people cost', dept: 'hr', unit: 'currency', kind: 'stock', better: 'lower', agg: 'avg',
     help: 'Sum of monthly CTC for current employees.', compute: (d) => sum(d.hr.filter(hrActive), 'monthlyCtc') },
   { id: 'hr_utilization', label: 'Average utilisation', dept: 'hr', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
@@ -193,11 +204,18 @@ export const EXECUTIVE_METRICS = [
 
 /** KPI strip at the top of each department's data page. */
 export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
+  hr: ['hr_headcount', 'hr_on_leave_today', 'hr_wfh_today', 'hr_leaves_month', 'hr_low_leave', 'hr_new_hires'],
   operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_active_jobs', 'ops_delayed_jobs'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
 export const KPI_LINKS: Record<string, string> = {
+  hr_headcount: '/d/hr',
+  hr_on_leave_today: '/d/hr?where=todayStatus:Leave|Half Day',
+  hr_wfh_today: '/d/hr?where=todayStatus:WFH|OD',
+  hr_leaves_month: '/d/hr?where=leavesThisMonth:>0',
+  hr_low_leave: '/d/hr?where=leaveBalance:<=0',
+  hr_new_hires: '/d/hr?where=newHire:Yes',
   ops_open_tasks: '/d/operations/tasks?kind=month',
   ops_tasks_due_today: '/d/operations/tasks?kind=today',
   ops_posting_not_done: '/d/operations/tasks?kind=posting',

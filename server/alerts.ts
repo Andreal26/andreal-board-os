@@ -52,6 +52,12 @@ export const RULES: Record<DeptKey, Rule[]> = {
   hr: [
     (r) => hrActive(r) && ['High', 'Critical'].includes(r.attritionRisk)
       ? { rule: 'hr_attrition', severity: r.attritionRisk === 'Critical' ? 'high' : 'medium', message: `${r.attritionRisk} attrition risk — replacement criticality ${r.replacementCriticality ?? '—'}`, owner: r.actionOwner } : null,
+    (r) => hrActive(r) && Number(r.extraLeave) > 0
+      ? { rule: 'hr_extra_leave', severity: 'medium', message: `${r.extraLeave} day(s) leave beyond balance this month`, owner: r.manager } : null,
+    (r) => hrActive(r) && r.leaveBalance !== undefined && r.leaveBalance !== null && Number(r.leaveBalance) <= 0 && !(Number(r.extraLeave) > 0)
+      ? { rule: 'hr_no_leave_balance', severity: 'low', message: 'No leave balance left', owner: r.manager } : null,
+    (r) => hrActive(r) && Number(r.lateThisMonth) >= 3
+      ? { rule: 'hr_late', severity: 'low', message: `${r.lateThisMonth} late marks this month`, owner: r.manager } : null,
     (r) => hrActive(r) && r.utilizationPct !== null && r.utilizationPct !== undefined && r.utilizationPct < 50
       ? { rule: 'hr_low_util', severity: 'low', message: `Utilisation ${r.utilizationPct}%`, owner: r.manager } : null,
     (r) => { const o = hrActive(r) ? overdueBy(r.reviewDate) : null;

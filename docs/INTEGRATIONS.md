@@ -40,6 +40,18 @@ Client and service come from custom fields named Client / Service when present, 
 (`ZOHO_PROJECTS_COMPANY=Anderson` to change; a custom field "Company" containing Anderson wins).
 `/api/integrations/zoho-projects/sample` (admin) shows the raw project fields for tuning.
 
+## HR sheets → HR
+Read through the same Apps Script link as the Accounts sheet (`feed=sheets`), so nothing new to paste — but the
+script's deployment must be on the version that has `readSheets_`, and every HR sheet must be shared with the Google
+account that deployed the script. Sheets (override with `HR_ATTENDANCE_SHEET_ID`, `HR_LEAVE_SHEET_ID`,
+`HR_APPRAISAL_SHEET_ID`, `HR_HIRING_SHEET_ID`):
+- Attendance — the current month's "… Attendance …" tab (e.g. "Dec Attendance Sheet Manual by HR"): roster, company,
+  today's status (Leave / Half Day / WFH / OD), month totals (leave, WFH, OD, half day, late, extra leave)
+- Leave tracker — latest "Leave Balance Left from <month>" column
+- Hiring — name + position (new joiners)
+- Appraisal — every filled column of the employee's row becomes a summary; a date column → review date, a rating/score column → rating
+One HR record per employee (matched by name); people who drop off the roster are marked Exited.
+
 ## Accounts sheet → Cashflow (Google Sheets, free)
 Source: "Andreal Accounts 26-27" → **Invoice Responses** tab, one Cashflow row per invoice line.
 1. Open the sheet → **Extensions → Apps Script**, paste `docs/apps-script/accounts-sheet.gs`, save.

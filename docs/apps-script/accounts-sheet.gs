@@ -19,6 +19,7 @@ const WEB_APP_URL = ''; // Deploy → Manage deployments → Web app URL (…/ex
 function doGet(e) {
   const token = PropertiesService.getScriptProperties().getProperty('BOARD_OS_TOKEN');
   if (!token || !e || !e.parameter || e.parameter.token !== token) return json_({ error: 'unauthorized' });
+  if (e.parameter.feed === 'sheets') return json_(readSheets_(JSON.parse(e.parameter.specs || '[]')));
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName(TAB);
@@ -42,6 +43,48 @@ function doGet(e) {
       return r.map(function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v; });
     });
   return json_({ sheet: TAB, fetchedAt: new Date().toISOString(), header: header, rows: rows });
+}
+
+/**
+ * Generic read-only feed for other Board OS sheets (HR attendance, leave, appraisal, hiring…).
+ * specs = [{ key, id, tab }] where tab is 'first', 'month' (this + last month's attendance tab) or an exact tab name.
+ * The sheets must be shared with the account that deployed this script.
+ */
+function readSheets_(specs) {
+  const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const m = Number(Utilities.formatDate(new Date(), 'Asia/Kolkata', 'M')) - 1;
+  const out = { fetchedAt: new Date().toISOString(), sheets: {} };
+  specs.slice(0, 10).forEach(function (spec) {
+    try {
+      const ss = SpreadsheetApp.openById(spec.id);
+      const sheets = ss.getSheets();
+      const names = sheets.map(function (sh) { return sh.getName(); });
+      let picked = [];
+      if (spec.tab === 'month') {
+        [0, 1].forEach(function (off) {
+          const mon = months[(m - off + 12) % 12];
+          const name = names.filter(function (n) { return /att/i.test(n) && n.toLowerCase().indexOf(mon) === 0; })[0];
+          if (name) picked.push(name);
+        });
+      } else if (spec.tab && spec.tab !== 'first') {
+        if (names.indexOf(spec.tab) >= 0) picked.push(spec.tab);
+      } else {
+        picked.push(names[0]);
+      }
+      out.sheets[spec.key] = {
+        title: ss.getName(),
+        tabs: names,
+        picked: picked.map(function (name) {
+          const values = ss.getSheetByName(name).getDataRange().getDisplayValues().slice(0, 400).map(function (r) { return r.slice(0, 70); });
+          while (values.length && values[values.length - 1].join('') === '') values.pop();
+          return { name: name, values: values };
+        }),
+      };
+    } catch (err) {
+      out.sheets[spec.key] = { error: String(err && err.message || err) };
+    }
+  });
+  return out;
 }
 
 function boardOsLink_() {

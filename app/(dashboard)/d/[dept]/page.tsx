@@ -9,7 +9,7 @@ import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
 import { getBoard } from '@/server/board';
 
-type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string }> };
+type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string }> };
 
 export default async function DeptPage({ params, searchParams }: Props) {
   const user = await requireUser();
@@ -46,7 +46,7 @@ export default async function DeptPage({ params, searchParams }: Props) {
       {dept === 'operations' ? (
         <OpsProjectTable key={sp.status ?? ''} rows={JSON.parse(JSON.stringify(records))} canEdit={canEdit} company={company} initialFilter={sp.status} />
       ) : (
-        <RecordTable key={sp.status ?? ''} dept={dept} rows={JSON.parse(JSON.stringify(records))} canEdit={canEdit} company={company} initialFilter={sp.status} />
+        <RecordTable key={`${sp.status ?? ''}|${sp.where ?? ''}`} dept={dept} rows={JSON.parse(JSON.stringify(records))} canEdit={canEdit} company={company} initialFilter={sp.status} where={sp.where} />
       )}
     </div>
   );

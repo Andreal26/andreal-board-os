@@ -12,7 +12,25 @@ const FILTER_FIELD: Record<DeptKey, string> = {
 
 interface Row { id: number; company: string; source: string; data: RecordData; updated_at: string }
 
-export default function RecordTable({ dept, rows, canEdit, company, initialFilter }: { dept: DeptKey; rows: Row[]; canEdit: boolean; company: string; initialFilter?: string }) {
+/** "field:A|B" (one of), "field:>0", "field:<=0" — used by clickable KPI tiles. */
+function whereTest(where?: string): ((r: Row) => boolean) | null {
+  if (!where || !where.includes(':')) return null;
+  const [field, expr] = [where.slice(0, where.indexOf(':')), where.slice(where.indexOf(':') + 1)];
+  const m = expr.match(/^(>=|<=|>|<)(-?\d+(?:\.\d+)?)$/);
+  if (m) {
+    const v = Number(m[2]);
+    return (r) => {
+      const raw = r.data[field];
+      if (raw === undefined || raw === null || raw === '') return false;
+      const x = Number(raw);
+      return m[1] === '>' ? x > v : m[1] === '<' ? x < v : m[1] === '>=' ? x >= v : x <= v;
+    };
+  }
+  const vals = expr.split('|');
+  return (r) => vals.includes(String(r.data[field] ?? ''));
+}
+
+export default function RecordTable({ dept, rows, canEdit, company, initialFilter, where }: { dept: DeptKey; rows: Row[]; canEdit: boolean; company: string; initialFilter?: string; where?: string }) {
   const cfg = DEPARTMENTS[dept];
   // The list's main date (Sales: Lead Date) is always shown, right after the first column, so "newest first" is visible.
   const dateCol = cfg.dateField ? cfg.fields.find((f) => f.key === cfg.dateField) : undefined;
@@ -30,7 +48,8 @@ export default function RecordTable({ dept, rows, canEdit, company, initialFilte
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    let out = rows.filter((r) => (!filter || r.data[ff.key] === filter) && (!needle || Object.values(r.data).some((v) => String(v ?? '').toLowerCase().includes(needle))));
+    const w = whereTest(where);
+    let out = rows.filter((r) => (!w || w(r)) && (!filter || r.data[ff.key] === filter) && (!needle || Object.values(r.data).some((v) => String(v ?? '').toLowerCase().includes(needle))));
     if (sort?.key === '__age') {
       const tie = (r: Row) => Number(String(r.data.opportunityId ?? '').replace(/\D/g, '').slice(-15)) || r.id;
       out = [...out].sort((a, b) => {
@@ -48,7 +67,7 @@ export default function RecordTable({ dept, rows, canEdit, company, initialFilte
       });
     }
     return out;
-  }, [rows, q, filter, sort, ff.key, cfg.dateField]);
+  }, [rows, q, filter, sort, ff.key, cfg.dateField, where]);
   useEffect(() => setLimit(PAGE), [q, filter, sort]);
   const visible = shown.slice(0, limit);
 
@@ -73,6 +92,11 @@ export default function RecordTable({ dept, rows, canEdit, company, initialFilte
           </button>
         )}
         <span className="text-xs text-gray-500">{shown.length} of {rows.length}</span>
+        {where && (
+          <Link href={`/d/${dept}${company !== 'All' ? `?company=${company}` : ''}`} className="rounded-full border border-teal-400/50 bg-teal-400/10 px-2.5 py-1 text-xs text-teal-200">
+            Filtered: {cfg.fields.find((f) => f.key === where.split(':')[0])?.label ?? where.split(':')[0]} {where.split(':').slice(1).join(':').replace(/\|/g, ' / ')} ✕
+          </Link>
+        )}
         <div className="flex w-full flex-wrap gap-2 sm:ml-auto sm:w-auto">
           <a className="btn-ghost" href={`/api/export/${dept}${qs}`}>Export CSV</a>
           {canEdit && <a className="btn-ghost" href={`/api/export/${dept}?template=1`}>CSV template</a>}
