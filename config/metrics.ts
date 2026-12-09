@@ -168,7 +168,13 @@ export const METRICS: Metric[] = [
   { id: 'hr_people_cost', label: 'Monthly people cost', dept: 'hr', unit: 'currency', kind: 'stock', better: 'lower', agg: 'avg',
     help: 'Sum of monthly CTC for current employees.', compute: (d) => sum(d.hr.filter(hrActive), 'monthlyCtc') },
   { id: 'hr_utilization', label: 'Average utilisation', dept: 'hr', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
-    help: 'Productive ÷ available hours, averaged over current employees.', compute: (d) => avg(d.hr.filter(hrActive), 'utilizationPct') },
+    help: 'Hours logged in Zoho Projects ÷ available hours (working days so far minus leave, × 8), averaged over people who log time.',
+    compute: (d) => avg(d.hr.filter((r) => hrActive(r) && r.timeLogged !== 'No'), 'utilizationPct') },
+  { id: 'hr_billable_pct', label: 'Billable share of logged time', dept: 'hr', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Billable hours ÷ all hours logged in Zoho Projects this month.',
+    compute: (d) => { const rows = d.hr.filter(hrActive); const logged = sum(rows, 'productiveHours'); return logged ? round((sum(rows, 'billableHours') / logged) * 100, 1) : null; } },
+  { id: 'hr_no_time_logged', label: 'No time logged this month', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Current employees with no hours logged in Zoho Projects this month.', compute: (d) => d.hr.filter((r) => hrActive(r) && r.timeLogged === 'No').length },
   { id: 'hr_attendance', label: 'Average attendance', dept: 'hr', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
     help: 'Average attendance %.', compute: (d) => avg(d.hr.filter(hrActive), 'attendancePct') },
   { id: 'hr_kpi_achievement', label: 'Average KPI achievement', dept: 'hr', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
@@ -230,12 +236,14 @@ export const EXECUTIVE_METRICS = [
 /** KPI strip at the top of each department's data page. */
 export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
   marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_followers', 'mkt_latest_traffic', 'mkt_seo_top10', 'mkt_watch'],
-  hr: ['hr_headcount', 'hr_on_leave_today', 'hr_wfh_today', 'hr_leaves_month', 'hr_low_leave', 'hr_new_hires'],
+  hr: ['hr_headcount', 'hr_on_leave_today', 'hr_utilization', 'hr_no_time_logged', 'hr_leaves_month', 'hr_low_leave'],
   operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_delayed_jobs', 'ops_stale_jobs'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
 export const KPI_LINKS: Record<string, string> = {
+  hr_utilization: '/d/hr?where=timeLogged:Yes',
+  hr_no_time_logged: '/d/hr?where=timeLogged:No',
   mkt_latest_reach: '/d/marketing?brand=all',
   mkt_latest_eng_rate: '/d/marketing?brand=all',
   mkt_latest_followers: '/d/marketing?brand=all',

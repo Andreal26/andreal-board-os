@@ -12,7 +12,7 @@ import type { RecordData } from '@/types';
 const SOURCE = 'zohoprojects';
 
 /** projectsapi host for the account's data centre (accounts.zoho.in → projectsapi.zoho.in). */
-async function apiBase() {
+export async function apiBase() {
   if (process.env.ZOHO_PROJECTS_API_URL) return process.env.ZOHO_PROJECTS_API_URL.replace(/\/$/, '');
   const { accountsUrl } = await zohoConnection('projects');
   return accountsUrl.replace('://accounts.', '://projectsapi.');

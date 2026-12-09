@@ -3,6 +3,7 @@ import { upsertExternal } from '@/server/records';
 import { fetchJson } from '@/server/integrations/shared';
 import { accountsSheetConnection } from '@/server/integrations/accounts-sheet';
 import type { RecordData } from '@/types';
+import { fetchTimeLogs, type PersonHours } from '@/server/integrations/zoho-timelogs';
 
 /**
  * HR Google Sheets → HR tab. One row per employee, keyed by name.
@@ -51,10 +52,10 @@ function dayStatus(v: string): 'Leave' | 'Half Day' | 'WFH' | 'OD' | 'Working' |
 
 interface Emp { key: string; data: RecordData }
 
-export function parseAttendance(values: string[][], today = todayIst()): { month: string; emps: Emp[] } {
+export function parseAttendance(values: string[][], today = todayIst()): { month: string; emps: Emp[]; elapsed: number } {
   const dateRow = values.findIndex((r) => r.some((c) => mdy(str(c))));
   const headRow = values.findIndex((r) => r.some((c) => /^total leave$/i.test(str(c))));
-  if (dateRow < 0) return { month: '', emps: [] };
+  if (dateRow < 0) return { month: '', emps: [], elapsed: 0 };
   const dates = values[dateRow].map((c) => mdy(str(c)));
   const head = (values[headRow] ?? []).map((c) => str(c).toLowerCase());
   const col = (re: RegExp) => head.findIndex((h) => re.test(h));
@@ -101,7 +102,7 @@ export function parseAttendance(values: string[][], today = todayIst()): { month
       },
     });
   }
-  return { month, emps };
+  return { month, emps, elapsed };
 }
 
 /** Leave tracker: name + one column per month ("Leave Balance Left from November") → latest non-empty value. */
@@ -155,6 +156,15 @@ export function parseAppraisal(values: string[][]): Map<string, { summary: strin
 }
 
 /** Find an existing key that is the same person ("rituparnasinhachowdhur" ≈ "rituparnasinhachowdhury"). */
+/** "Mounojit Kumar Das" ↔ "Mounojit Das": same first and last word. */
+function matchFirstLast(map: Map<string, PersonHours>, name: string): PersonHours | undefined {
+  const fl = (n: string) => { const w = n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean); return w.length ? `${w[0]}|${w[w.length - 1]}` : ''; };
+  const want = fl(name);
+  if (!want) return undefined;
+  const hits = [...map.values()].filter((p) => fl(p.name) === want);
+  return hits.length === 1 ? hits[0] : undefined;
+}
+
 function matchKey<T>(map: Map<string, T>, key: string): T | undefined {
   if (map.has(key)) return map.get(key);
   for (const [k, v] of map) if (k.length >= 8 && key.length >= 8 && (k.startsWith(key) || key.startsWith(k))) return v;
@@ -176,7 +186,11 @@ export async function syncHrSheets(): Promise<number> {
   const att = s.attendance?.picked?.[0];
   if (!att) throw new Error(`Attendance sheet: ${s.attendance?.error ?? 'no month tab found'}`);
   const today = todayIst();
-  const { emps } = parseAttendance(att.values, today);
+  const { emps, elapsed } = parseAttendance(att.values, today);
+  // Hours logged in Zoho Projects this month → utilisation (optional: skipped if Zoho Projects isn't connected with timesheet access)
+  let logs: Map<string, PersonHours> | null = null;
+  try { logs = await fetchTimeLogs(`${today.slice(0, 8)}01`, today); } catch (e) { console.warn('[hr-sheets] time logs:', e instanceof Error ? e.message : e); }
+  const perDay = Number(process.env.HOURS_PER_DAY || 8);
   const leave = parseLeave(s.leave?.picked?.[0]?.values ?? []);
   const hiring = parseHiring(s.hiring?.picked?.[0]?.values ?? []);
   const appraisal = parseAppraisal(s.appraisal?.picked?.[0]?.values ?? []);
@@ -194,6 +208,18 @@ export async function syncHrSheets(): Promise<number> {
       ...(h?.position ? { role: h.position, hiredAs: h.position } : {}),
       ...(a ? { appraisalSummary: a.summary, ...(a.date ? { reviewDate: a.date } : {}), ...(a.rating !== undefined ? { appraisalRating: a.rating } : {}) } : {}),
     };
+    if (logs) {
+      const t = matchKey(logs, e.key) ?? matchFirstLast(logs, String(e.data.employeeName ?? ''));
+      const available = Math.max(0, (elapsed - Number(e.data.leavesThisMonth || 0)) * perDay);
+      Object.assign(data, {
+        availableHours: Math.round(available * 10) / 10,
+        productiveHours: t ? t.logged : 0,
+        billableHours: t ? t.billable : 0,
+        daysLogged: t ? t.days : 0,
+        timeLogged: t && t.logged > 0 ? 'Yes' : 'No',
+        hoursAsOf: today,
+      });
+    }
     await upsertExternal('hr', SOURCE, e.key, data);
     seen.add(e.key);
   }
