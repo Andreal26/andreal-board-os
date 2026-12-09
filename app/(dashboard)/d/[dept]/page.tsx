@@ -29,7 +29,7 @@ export default async function DeptPage({ params, searchParams }: Props) {
           <div className="max-w-3xl">
             <div className="kicker">Department data</div>
             <h1 className="h-display mt-1 text-3xl">Marketing — client dashboards</h1>
-            <p className="mt-1 text-sm text-gray-400">Every brand&apos;s Standard Client Dashboard sheet, live: Organic (social), SEO and Performance (paid), month on month. Synced daily at 06:00.</p>
+            <p className="mt-1 text-sm text-gray-400">Each brand&apos;s client dashboard sheet, live. Updated daily at 06:00.</p>
           </div>
           <a href="/d/marketing?view=records" className="text-xs text-gray-400 hover:text-teal-300">Record list →</a>
         </div>

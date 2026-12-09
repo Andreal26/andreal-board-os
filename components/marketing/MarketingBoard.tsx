@@ -18,6 +18,8 @@ const num = (s: string) => {
 };
 
 type Metrics = Record<string, number>;
+/** "Vishva Electrotech Ltd (Polar Indiavishva …)" → "Vishva Electrotech Ltd"; "… Pvt. Ltd" dropped. */
+const shortName = (d: Pick<MktDashboard, 'name'>) => d.name.replace(/\s*\(.*\)\s*/g, ' ').replace(/\s+(Pvt\.?|Private)\s+(Ltd\.?|Limited)\.?$/i, '').replace(/\s+Industries$/i, '').trim();
 /** Months that have any number in the sheet (social, traffic, paid or SEO). */
 const activeMonths = (d: MktDashboard) => {
   const set = new Set<string>();
@@ -172,49 +174,47 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
   const chooseBrand = (b: string) => { setBrand(b); sync(b, pick); };
   const chooseMonth = (m: string) => { setPick(m); sync(brand, m); };
   const mi = months.indexOf(month);
+  const groups = useMemo(() => {
+    const out = new Map<string, MktDashboard[]>();
+    for (const d of dashboards) {
+      const g = activeMonths(d).length ? shortName({ ...d, name: d.brand }) : 'Not filled yet';
+      out.set(g, [...(out.get(g) ?? []), d]);
+    }
+    return [...out.entries()].sort(([a], [b]) => (a === 'Not filled yet' ? 1 : b === 'Not filled yet' ? -1 : 0));
+  }, [dashboards]);
 
   if (!dashboards.length)
     return <div className="card card-pad text-sm text-gray-400">No client dashboards synced yet. Go to Settings → Sync integrations → Run now.</div>;
 
   return (
     <div className="space-y-4">
-      {/* Brand picker */}
-      <div className="flex flex-wrap gap-1.5">
-        {dashboards.map((d) => {
-          const empty = !activeMonths(d).length;
-          const flag = !empty && watchList(d, activeMonths(d).at(-1)!).length > 0;
-          return (
-            <button key={d.key} onClick={() => chooseBrand(d.key)}
-              className={`relative rounded-full border px-3 py-1 text-xs transition ${brand === d.key ? 'border-teal-400 bg-teal-400/15 text-teal-200' : 'border-ink-700 text-gray-300 hover:border-ink-500'} ${empty ? 'opacity-60' : ''}`}
-              title={empty ? 'Sheet not filled yet' : flag ? 'Needs attention' : undefined}>
-              {d.name}{empty && ' · not filled'}
-              {flag && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rag-red" />}
-            </button>
-          );
-        })}
-        <button onClick={() => chooseBrand('all')}
-          className={`rounded-full border px-3 py-1 text-xs ${brand === 'all' ? 'border-teal-400 bg-teal-400/15 text-teal-200' : 'border-ink-700 text-gray-300 hover:border-ink-500'}`}>All brands</button>
-      </div>
-
-      {/* Month picker */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs uppercase tracking-wide text-gray-400">Month</span>
-        <button disabled={mi <= 0} onClick={() => chooseMonth(months[mi - 1])} className="rounded border border-ink-700 px-2 py-1 text-sm text-gray-300 disabled:opacity-30 hover:border-ink-500" aria-label="Previous month">‹</button>
-        <div className="flex flex-wrap gap-1">
-          {months.map((m) => {
-            const has = active.includes(m);
-            return (
-              <button key={m} onClick={() => chooseMonth(m)}
-                className={`rounded-md border px-2 py-1 text-xs ${m === month ? 'border-teal-400 bg-teal-400 font-semibold text-ink-950' : has ? 'border-ink-700 text-gray-200 hover:border-ink-500' : 'border-ink-800 text-ink-500 hover:border-ink-700'}`}
-                title={has ? undefined : 'No data in the sheet for this month yet'}>{monthName(m)}</button>
-            );
-          })}
+      {/* One toolbar: brand · month · view */}
+      <div className="card flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
+        <label className="flex items-center gap-2 text-xs text-gray-400">
+          Brand
+          <select value={brand} onChange={(e) => chooseBrand(e.target.value)}
+            className="min-w-[220px] rounded-md border border-ink-700 bg-ink-900 px-2 py-1.5 text-sm text-white focus:border-teal-400 focus:outline-none">
+            <option value="all">All brands — overview</option>
+            {groups.map(([g, list]) => (
+              <optgroup key={g} label={g}>
+                {list.map((d) => <option key={d.key} value={d.key}>{list.length > 1 && g !== 'Not filled yet' ? d.tab : shortName(d)}</option>)}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <div className="flex items-center gap-1 text-xs text-gray-400">
+          <span className="mr-1">Month</span>
+          <button disabled={mi <= 0} onClick={() => chooseMonth(months[mi - 1])} className="rounded-md border border-ink-700 px-2 py-1 text-sm text-gray-300 hover:border-ink-500 disabled:opacity-30" aria-label="Previous month">‹</button>
+          <select value={month} onChange={(e) => chooseMonth(e.target.value)}
+            className="rounded-md border border-ink-700 bg-ink-900 px-2 py-1.5 text-sm text-white focus:border-teal-400 focus:outline-none">
+            {months.map((m) => <option key={m} value={m}>{monthName(m, true)}{active.includes(m) ? '' : ' (no data yet)'}</option>)}
+          </select>
+          <button disabled={mi >= months.length - 1} onClick={() => chooseMonth(months[mi + 1])} className="rounded-md border border-ink-700 px-2 py-1 text-sm text-gray-300 hover:border-ink-500 disabled:opacity-30" aria-label="Next month">›</button>
         </div>
-        <button disabled={mi >= months.length - 1} onClick={() => chooseMonth(months[mi + 1])} className="rounded border border-ink-700 px-2 py-1 text-sm text-gray-300 disabled:opacity-30 hover:border-ink-500" aria-label="Next month">›</button>
         {current && (
           <div className="ml-auto flex overflow-hidden rounded-md border border-ink-700 text-xs">
-            <button onClick={() => setView('mom')} className={`px-3 py-1 ${view === 'mom' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>Month on month</button>
-            <button onClick={() => setView('month')} className={`px-3 py-1 ${view === 'month' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>This month vs last</button>
+            <button onClick={() => setView('mom')} className={`px-3 py-1.5 ${view === 'mom' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>Month on month</button>
+            <button onClick={() => setView('month')} className={`px-3 py-1.5 ${view === 'month' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>vs last month</button>
           </div>
         )}
       </div>
