@@ -156,13 +156,29 @@ export function parseAppraisal(values: string[][]): Map<string, { summary: strin
 }
 
 /** Find an existing key that is the same person ("rituparnasinhachowdhur" ≈ "rituparnasinhachowdhury"). */
-/** "Mounojit Kumar Das" ↔ "Mounojit Das": same first and last word. */
+/** Edit distance (small strings only). */
+function lev(a: string, b: string) {
+  const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = d[0]; d[0] = i;
+    for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = t; }
+  }
+  return d[b.length];
+}
+/**
+ * Same person, different spelling: first and last words equal ("Mounojit Kumar Das" ↔ "Mounojit Das"), or each within
+ * a small spelling difference ("Prithiwish Halder" ↔ "Prithwish Haldar"). Only a single unambiguous hit counts.
+ */
 function matchFirstLast(map: Map<string, PersonHours>, name: string): PersonHours | undefined {
-  const fl = (n: string) => { const w = n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean); return w.length ? `${w[0]}|${w[w.length - 1]}` : ''; };
+  const fl = (n: string) => { const w = n.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean); return w.length >= 2 ? [w[0], w[w.length - 1]] : null; };
   const want = fl(name);
   if (!want) return undefined;
-  const hits = [...map.values()].filter((p) => fl(p.name) === want);
-  return hits.length === 1 ? hits[0] : undefined;
+  const people = [...map.values()].map((p) => ({ p, w: fl(p.name) })).filter((x) => x.w);
+  const exact = people.filter((x) => x.w![0] === want[0] && x.w![1] === want[1]);
+  if (exact.length === 1) return exact[0].p;
+  const close = (a: string, b: string) => lev(a, b) <= (Math.min(a.length, b.length) >= 6 ? 2 : 1);
+  const near = people.filter((x) => close(x.w![0], want[0]) && close(x.w![1], want[1]));
+  return near.length === 1 ? near[0].p : undefined;
 }
 
 function matchKey<T>(map: Map<string, T>, key: string): T | undefined {
