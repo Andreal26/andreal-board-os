@@ -102,7 +102,7 @@ function watchList(d: MktDashboard, month: string): string[] {
   if (g !== undefined && g < 0) out.push(`Followers went down by ${inr(-g)}`);
   const s = d.seo[month];
   if (s?.lostTop10) out.push(`${s.lostTop10} keyword${s.lostTop10 > 1 ? 's' : ''} left Google's top 10`);
-  if (s?.dropped) out.push(`SEO drops: ${s.dropList.join('; ')}`);
+  if (s?.dropped) out.push(`${s.dropped} keyword${s.dropped > 1 ? 's' : ''} dropped in Google — e.g. ${s.dropList.slice(0, 2).join(', ')}`);
   return out;
 }
 
@@ -197,7 +197,7 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
             <option value="all">All brands — overview</option>
             {groups.map(([g, list]) => (
               <optgroup key={g} label={g}>
-                {list.map((d) => <option key={d.key} value={d.key}>{list.length > 1 && g !== 'Not filled yet' ? d.tab : shortName(d)}</option>)}
+                {list.map((d) => <option key={d.key} value={d.key}>{shortName(d)}</option>)}
               </optgroup>
             ))}
           </select>
@@ -242,7 +242,7 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
           </div>
           <a href={`https://docs.google.com/spreadsheets/d/${d.sheetId}/edit`} target="_blank" rel="noreferrer" className="text-xs text-teal-300 hover:underline">Open sheet ↗</a>
         </div>
-        <div className="mt-2 text-sm text-gray-300">Showing <span className="font-semibold text-white">{monthName(month, true)}</span>{!hasData && <span className="text-rag-amber"> — no figures in the sheet for this month yet</span>}</div>
+        {!hasData && <div className="mt-2 text-sm text-rag-amber">No figures in the sheet for {monthName(month, true)} yet.</div>}
         {watch.length > 0 && (
           <ul className="mt-2 space-y-0.5 rounded-lg border border-rag-red/40 bg-rag-red/[0.06] px-3 py-2 text-xs text-coral-300">
             {watch.map((w) => <li key={w}>● {w}</li>)}
