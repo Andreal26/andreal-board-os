@@ -15,7 +15,7 @@ export const isZohoProduct = (v: unknown): v is ZohoProduct => v === 'crm' || v 
 /** Each product is its own connection (CRM and Projects can live in different Zoho organisations). */
 const SCOPES: Record<ZohoProduct, string> = {
   crm: 'ZohoCRM.modules.deals.READ,ZohoCRM.users.READ',
-  projects: 'ZohoProjects.portals.READ,ZohoProjects.projects.READ,ZohoProjects.tasks.READ',
+  projects: 'ZohoProjects.portals.READ,ZohoProjects.projects.READ,ZohoProjects.tasks.READ,ZohoProjects.timesheets.READ,ZohoProjects.users.READ',
 };
 const PREFIX: Record<ZohoProduct, string> = { crm: 'zoho', projects: 'zohoprojects' };
 
