@@ -1,15 +1,47 @@
 /**
- * Email via any SMTP server. Free option: Gmail + App Password (smtp.gmail.com:465).
- * When SMTP isn't configured, emails are logged to the console instead of sent.
+ * Email. Default: through the Accounts-sheet Apps Script link (Gmail of the account that deployed it, over HTTPS —
+ * Hugging Face blocks SMTP ports). Set MAIL_VIA=smtp to use an SMTP server instead (SMTP_HOST/USER/PASS).
+ * With neither, emails are logged to the console.
  */
-export function mailConfigured() {
+export function smtpConfigured() {
   return !!(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+}
+async function scriptUrl() {
+  if (process.env.MAIL_VIA === 'smtp') return null;
+  const { accountsSheetConnection } = await import('@/server/integrations/accounts-sheet');
+  return (await accountsSheetConnection()).url;
+}
+/** How emails go out, for Settings. */
+export async function mailMode(): Promise<'google' | 'smtp' | 'none'> {
+  if (await scriptUrl()) return 'google';
+  return smtpConfigured() ? 'smtp' : 'none';
+}
+const fromName = () => (process.env.MAIL_FROM || 'Board OS').replace(/\s*<.*>\s*$/, '').trim() || 'Board OS';
+
+async function sendViaScript(url: string, to: string[], subject: string, html: string) {
+  const res = await fetch(url, {
+    method: 'POST', redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'mail', to: to.join(','), subject, html, name: fromName() }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  const text = await res.text();
+  let body: { ok?: boolean; error?: string } = {};
+  try { body = JSON.parse(text); } catch {
+    throw new Error(/doPost|Script function not found/i.test(text)
+      ? 'The Apps Script link needs its latest version (email support) — publish a new deployment version'
+      : `Apps Script email failed (HTTP ${res.status})`);
+  }
+  if (body.error) throw new Error(`Apps Script email: ${body.error}`);
+  return { sent: true, info: `sent to ${to.length} via Google` };
 }
 
 export async function sendMail(to: string[], subject: string, html: string): Promise<{ sent: boolean; info: string }> {
   const recipients = Array.from(new Set(to.map((t) => t.trim()).filter(Boolean)));
   if (!recipients.length) return { sent: false, info: 'no recipients' };
-  if (!mailConfigured()) {
+  const url = await scriptUrl();
+  if (url) return sendViaScript(url, recipients, subject, html);
+  if (!smtpConfigured()) {
     console.log(`[mail:dry-run] to=${recipients.join(',')} subject="${subject}"`);
     return { sent: false, info: 'SMTP not configured (dry run)' };
   }

@@ -5,7 +5,7 @@ import { zohoConnection, zohoRedirectUri } from '@/server/integrations/zoho-oaut
 import ZohoDisconnectButton from '@/components/admin/ZohoDisconnectButton';
 import AccountsSheetConnect from '@/components/admin/AccountsSheetConnect';
 import { accountsSheetConnection } from '@/server/integrations/accounts-sheet';
-import { mailConfigured, boardEmails } from '@/server/mailer';
+import { mailMode, boardEmails } from '@/server/mailer';
 import UsersAdmin from '@/components/admin/UsersAdmin';
 import ChangePassword from '@/components/admin/ChangePassword';
 import RunJobButton from '@/components/admin/RunJobButton';
@@ -15,6 +15,7 @@ import { demoCount } from '@/server/seed';
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ zoho?: string; product?: string }> }) {
   const sp = await searchParams;
+  const mail = await mailMode();
   const zohoMsg = sp.zoho;
   const zohoWhich = sp.product === 'projects' ? 'Zoho Projects' : 'Zoho';
   const user = await requireUser();
@@ -56,7 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             <h2 className="text-sm font-medium text-white">System</h2>
             <dl className="grid gap-2 text-sm md:grid-cols-2">
               <div><dt className="text-gray-500">Database</dt><dd>{db}</dd></div>
-              <div><dt className="text-gray-500">Email</dt><dd>{mailConfigured() ? `SMTP configured · board recipients: ${boardEmails().join(', ') || 'none set (BOARD_EMAILS)'}` : 'SMTP not configured — emails are logged only'}</dd></div>
+              <div><dt className="text-gray-500">Email</dt><dd>{mail === 'none' ? 'Not configured — emails are logged only' : `${mail === 'google' ? 'Sent through Google (Apps Script link)' : 'SMTP'} · board recipients: ${boardEmails().join(', ') || 'none set (BOARD_EMAILS)'}`}</dd></div>
             </dl>
             <h3 className="pt-2 text-xs font-medium uppercase tracking-wider text-gray-400">
               Scheduled jobs — built-in scheduler {schedulerOn ? <span className="text-rag-green">● running</span> : <span className="text-gray-500">○ off (starts in production unless SCHEDULER_ENABLED=false)</span>} · India time

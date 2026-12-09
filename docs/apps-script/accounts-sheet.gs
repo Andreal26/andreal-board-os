@@ -11,6 +11,8 @@
  *      Board OS → Settings → Integrations → Accounts sheet → Connect.
  *
  * The link contains a secret token; without it the web app returns nothing. Read-only: it never changes the sheet.
+ * It also sends Board OS emails (alert digest, board pack) from this Google account — Hugging Face blocks email ports,
+ * so Board OS posts the email here over HTTPS. Run "authorizeMail" once in the editor to allow sending.
  * To cut access, run "resetToken" (then paste the new link in Board OS) or archive the deployment.
  */
 const TAB = 'Invoice Responses';
@@ -124,6 +126,24 @@ function showBoardOsLink() {
 function resetToken() {
   PropertiesService.getScriptProperties().deleteProperty('BOARD_OS_TOKEN');
   boardOsLink_();
+}
+
+/** Board OS → email (POST {action:'mail', to, subject, html}). Same secret token as the read link. */
+function doPost(e) {
+  const token = PropertiesService.getScriptProperties().getProperty('BOARD_OS_TOKEN');
+  if (!token || !e || !e.parameter || e.parameter.token !== token) return json_({ error: 'unauthorized' });
+  let body;
+  try { body = JSON.parse((e.postData && e.postData.contents) || '{}'); } catch (err) { return json_({ error: 'bad request' }); }
+  if (body.action !== 'mail') return json_({ error: 'unknown action' });
+  const to = String(body.to || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 25);
+  if (!to.length || !body.subject) return json_({ error: 'missing to or subject' });
+  MailApp.sendEmail({ to: to.join(','), subject: String(body.subject).slice(0, 250), htmlBody: String(body.html || ''), name: String(body.name || 'Board OS') });
+  return json_({ ok: true, sent: to.length, remainingToday: MailApp.getRemainingDailyQuota() });
+}
+
+/** Run once from the editor (Run ▶) to give this script permission to send email. */
+function authorizeMail() {
+  Logger.log('Emails left today: ' + MailApp.getRemainingDailyQuota());
 }
 
 function json_(o) {
