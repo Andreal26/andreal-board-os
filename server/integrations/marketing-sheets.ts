@@ -1,8 +1,17 @@
-import { query } from '@/db/client';
+import { query, one } from '@/db/client';
 import { upsertExternal } from '@/server/records';
 import { fetchJson } from '@/server/integrations/shared';
 import { accountsSheetConnection } from '@/server/integrations/accounts-sheet';
 import type { RecordData } from '@/types';
+import { buildLayout, type MktDashboard } from '@/server/integrations/marketing-layout';
+
+export const DASHBOARDS_SETTING = 'marketing_dashboards';
+
+/** Saved sheet layouts for the Marketing board (written by every sync). */
+export async function getMarketingDashboards(): Promise<MktDashboard[]> {
+  const row = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = $1`, [DASHBOARDS_SETTING]);
+  try { return row ? (JSON.parse(row.value) as MktDashboard[]) : []; } catch { return []; }
+}
 
 /**
  * Standard Client Dashboard sheets ("<Brand> — Monthly Dashboard (FY26-27)") → Marketing tab.
@@ -155,6 +164,7 @@ export async function syncMarketingSheets(): Promise<number> {
   const ids = marketingSheetIds();
   const seen: string[] = [];
   const problems: string[] = [];
+  const layouts: MktDashboard[] = [];
   for (const [i, id] of ids.entries()) {
     const sheet = body.sheets[`m${i}`];
     if (!sheet || sheet.error || !sheet.picked) { problems.push(`${id}: ${sheet?.error ?? 'missing'}`); continue; }
@@ -164,6 +174,18 @@ export async function syncMarketingSheets(): Promise<number> {
     const benchRow = settings.find((r) => /engagement benchmark/i.test(str(r[0])));
     const benchmark = benchRow ? cellNum(benchRow[1]) : null;
     const seo = parseSeo(tabs.find((t) => /^seo$/i.test(t.name))?.values ?? []);
+    const seoValues = tabs.find((t) => /^seo$/i.test(t.name))?.values ?? [];
+    const dashTabs = tabs.filter((t) => !SKIP_TABS.test(t.name) && t.values.some((r) => r.slice(1).filter((c) => /^[A-Za-z]{3}[-\s']\d{2}$/.test(str(c))).length >= 3));
+    for (const t of dashTabs) {
+      const lay = buildLayout(t.values, seoValues, settings);
+      const parsed = parseDashboardTab(t.values);
+      layouts.push({
+        key: `${id}:${t.name}`, sheetId: id, brand, tab: t.name,
+        name: dashTabs.length > 1 ? `${brand} — ${t.name}` : brand,
+        title: lay.title || brand, months: lay.months, sections: lay.sections, settings: lay.settings,
+        benchmark, metrics: Object.fromEntries(parsed.months.map((m) => [m.month, m.data])), seo: Object.fromEntries(seo),
+      });
+    }
     const dash = tabs.filter((t) => !SKIP_TABS.test(t.name)).map((t) => ({ tab: t.name, ...parseDashboardTab(t.values) })).filter((d) => d.months.length);
     for (const [di, d] of dash.entries()) {
       const name = dash.length > 1 ? `${brand} — ${d.tab}` : brand;
@@ -198,6 +220,8 @@ export async function syncMarketingSheets(): Promise<number> {
   }
   if (seen.length)
     await query(`DELETE FROM records WHERE dept = 'marketing' AND source = $1 AND NOT (external_id IN (SELECT jsonb_array_elements_text($2::jsonb)))`, [SOURCE, JSON.stringify(seen)]);
+  if (layouts.length)
+    await query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [DASHBOARDS_SETTING, JSON.stringify(layouts)]);
   if (problems.length) console.warn('[marketing-sheets]', problems.join(' | '));
   if (!seen.length) throw new Error(`No dashboard data read. ${problems.join(' | ')}`.slice(0, 400));
   return seen.length;

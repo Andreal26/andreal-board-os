@@ -231,12 +231,12 @@ export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
 export const KPI_LINKS: Record<string, string> = {
-  mkt_latest_reach: '/d/marketing?where=isLatestMonth:Yes',
-  mkt_latest_eng_rate: '/d/marketing?where=isLatestMonth:Yes',
-  mkt_latest_followers: '/d/marketing?where=isLatestMonth:Yes',
-  mkt_latest_traffic: '/d/marketing?where=isLatestMonth:Yes',
-  mkt_seo_top10: '/d/marketing?where=seoTop10:>0',
-  mkt_watch: '/d/marketing?where=isLatestMonth:Yes',
+  mkt_latest_reach: '/d/marketing?brand=all',
+  mkt_latest_eng_rate: '/d/marketing?brand=all',
+  mkt_latest_followers: '/d/marketing?brand=all',
+  mkt_latest_traffic: '/d/marketing?brand=all',
+  mkt_seo_top10: '/d/marketing?brand=all',
+  mkt_watch: '/d/marketing?brand=all',
   hr_headcount: '/d/hr',
   hr_on_leave_today: '/d/hr?where=todayStatus:Leave|Half Day',
   hr_wfh_today: '/d/hr?where=todayStatus:WFH|OD',

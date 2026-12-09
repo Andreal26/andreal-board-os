@@ -1,0 +1,316 @@
+'use client';
+import { useMemo, useState } from 'react';
+import type { MktDashboard, MktTable } from '@/server/integrations/marketing-layout';
+
+const monthName = (ym: string, long = false) =>
+  new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit', timeZone: 'UTC' }).replace(' ', long ? ' ' : '-');
+const inr = (v: number, dp = 0) => v.toLocaleString('en-IN', { maximumFractionDigits: dp });
+const num = (s: string) => {
+  const t = s.replace(/[₹,+\s]/g, '').replace(/%$/, '');
+  if (!t || /^(n\/?a|-|—)$/i.test(t)) return null;
+  const x = Number(t);
+  return Number.isFinite(x) ? x : null;
+};
+
+type Metrics = Record<string, number>;
+/** Months that have any number in the sheet (social, traffic, paid or SEO). */
+const activeMonths = (d: MktDashboard) => {
+  const set = new Set<string>();
+  for (const s of d.sections) for (const t of s.tables) for (const r of t.rows) r.cells.forEach((c, i) => { if (num(c) !== null && d.months[i]) set.add(d.months[i]); });
+  return d.months.filter((m) => set.has(m));
+};
+const followers = (m?: Metrics) => (m && (m.followersFb !== undefined || m.followersIg !== undefined) ? (m.followersFb ?? 0) + (m.followersIg ?? 0) : undefined);
+const growth = (m?: Metrics) => (m && (m.followerGrowthFb !== undefined || m.followerGrowthIg !== undefined) ? (m.followerGrowthFb ?? 0) + (m.followerGrowthIg ?? 0) : undefined);
+const engRate = (m?: Metrics) => (m?.engagements !== undefined && (m.reach || m.impressions) ? (m.engagements / (m.reach || m.impressions)) * 100 : undefined);
+
+interface Card { label: string; value?: number; prev?: number; unit?: '₹' | '%' | 'x'; better?: 'higher' | 'lower'; note?: string; tone?: 'good' | 'bad' }
+
+function cardsFor(d: MktDashboard, month: string): { section: string; cards: Card[] }[] {
+  const i = d.months.indexOf(month);
+  const pm = i > 0 ? d.months[i - 1] : undefined;
+  const m = d.metrics[month], p = pm ? d.metrics[pm] : undefined;
+  const s = d.seo[month], ps = pm ? d.seo[pm] : undefined;
+  const er = engRate(m);
+  const cpl = m?.actualSpend && m.leads ? m.actualSpend / m.leads : undefined;
+  const pcpl = p?.actualSpend && p.leads ? p.actualSpend / p.leads : undefined;
+  const roi = m?.actualSpend && m.revenueInfluenced ? m.revenueInfluenced / m.actualSpend : undefined;
+  return [
+    { section: 'Organic', cards: [
+      { label: 'Followers (FB + IG)', value: followers(m), prev: followers(p) },
+      { label: 'Follower growth', value: growth(m), prev: growth(p) },
+      { label: 'Reach', value: m?.reach, prev: p?.reach },
+      { label: 'Engagement', value: m?.engagements, prev: p?.engagements },
+      { label: 'Engagement rate', value: er, prev: engRate(p), unit: '%',
+        note: d.benchmark !== null && er !== undefined ? `Benchmark ${d.benchmark}%` : undefined,
+        tone: d.benchmark !== null && er !== undefined ? (er >= d.benchmark ? 'good' : 'bad') : undefined },
+      { label: 'Posts published', value: m?.postsPublished, prev: p?.postsPublished },
+    ] },
+    { section: 'SEO', cards: [
+      { label: 'Organic traffic', value: m?.organicTraffic, prev: p?.organicTraffic },
+      { label: 'Keywords in top 10', value: s?.top10, prev: ps?.top10, note: s ? `of ${s.keywords} ranking` : undefined },
+      { label: 'Average Google position', value: s?.avgRank ?? undefined, prev: ps?.avgRank ?? undefined, better: 'lower' },
+      { label: 'Keywords improved', value: s?.improved, note: s?.dropped ? `${s.dropped} dropped` : undefined, tone: s?.dropped ? 'bad' : undefined },
+    ] },
+    { section: 'Performance', cards: [
+      { label: 'Ad spend', value: m?.actualSpend, prev: p?.actualSpend, unit: '₹', better: 'lower' },
+      { label: 'Leads', value: m?.leads, prev: p?.leads },
+      { label: 'Qualified leads', value: m?.mql, prev: p?.mql },
+      { label: 'CPL', value: cpl, prev: pcpl, unit: '₹', better: 'lower' },
+      { label: 'Business value', value: m?.revenueInfluenced, prev: p?.revenueInfluenced, unit: '₹' },
+      { label: 'ROI', value: roi, unit: 'x' },
+    ] },
+  ];
+}
+
+const showVal = (c: Card) => (c.value === undefined ? '—'
+  : c.unit === '₹' ? `₹${inr(c.value)}` : c.unit === '%' ? `${inr(c.value, 1)}%` : c.unit === 'x' ? `${inr(c.value, 1)}x` : inr(c.value, c.value % 1 ? 1 : 0));
+
+function KCard({ c }: { c: Card }) {
+  const has = c.value !== undefined && c.prev !== undefined && c.prev !== 0;
+  const pct = has ? ((c.value! - c.prev!) / Math.abs(c.prev!)) * 100 : null;
+  const good = pct === null || Math.abs(pct) < 0.05 ? null : (pct > 0) === ((c.better ?? 'higher') === 'higher');
+  return (
+    <div className="card px-3 py-2.5">
+      <div className="text-[11px] text-gray-400">{c.label}</div>
+      <div className={`font-display text-xl font-extrabold ${c.value === undefined ? 'text-ink-500' : c.tone === 'bad' ? 'text-rag-red' : c.tone === 'good' ? 'text-rag-green' : 'text-white'}`}>{showVal(c)}</div>
+      <div className="flex flex-wrap gap-x-2 text-[11px]">
+        {pct !== null && <span className={good === null ? 'text-gray-400' : good ? 'text-rag-green' : 'text-rag-red'}>{pct > 0 ? '▲' : pct < 0 ? '▼' : '•'} {inr(Math.abs(pct), 1)}% vs last month</span>}
+        {c.note && <span className="text-gray-400">{c.note}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Why a brand needs attention in a month (same rules as the alert engine). */
+function watchList(d: MktDashboard, month: string): string[] {
+  const i = d.months.indexOf(month);
+  const m = d.metrics[month], p = i > 0 ? d.metrics[d.months[i - 1]] : undefined;
+  const out: string[] = [];
+  const er = engRate(m);
+  if (d.benchmark !== null && er !== undefined && er < d.benchmark) out.push(`Engagement rate ${inr(er, 1)}% is below the ${d.benchmark}% benchmark`);
+  if (m?.engagements !== undefined && p?.engagements && (m.engagements - p.engagements) / p.engagements <= -0.3)
+    out.push(`Engagement fell ${inr(((p.engagements - m.engagements) / p.engagements) * 100, 0)}% vs last month`);
+  const g = growth(m);
+  if (g !== undefined && g < 0) out.push(`Followers went down by ${inr(-g)}`);
+  const s = d.seo[month];
+  if (s?.lostTop10) out.push(`${s.lostTop10} keyword${s.lostTop10 > 1 ? 's' : ''} left Google's top 10`);
+  if (s?.dropped) out.push(`SEO drops: ${s.dropList.join('; ')}`);
+  return out;
+}
+
+function rankTone(c: string) {
+  const r = num(c);
+  if (r === null) return 'text-ink-500';
+  return r <= 3 ? 'text-rag-green font-semibold' : r <= 10 ? 'text-teal-300' : r <= 30 ? 'text-rag-amber' : 'text-gray-400';
+}
+
+function SheetTable({ t, cols, labels, sel, isSeo, compare }: { t: MktTable; cols: number[]; labels: string[]; sel: number; isSeo: boolean; compare: boolean }) {
+  const months = cols;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="border-b border-ink-700 text-[11px] uppercase tracking-wide text-gray-400">
+            <th className="sticky left-0 z-10 bg-ink-850 py-2 pr-3 text-left font-medium">{t.header}</th>
+            {months.map((i) => <th key={i} className={`px-2 py-2 text-right font-medium ${i === sel ? 'text-teal-300' : ''}`}>{labels[i]}</th>)}
+            {compare && <th className="px-2 py-2 text-right font-medium">Change</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {t.rows.map((r, ri) => {
+            const a = num(r.cells[sel] ?? ''), b = sel > 0 ? num(r.cells[sel - 1] ?? '') : null;
+            let change = '';
+            let tone = 'text-gray-400';
+            if (compare && a !== null && b !== null) {
+              if (isSeo) { const d = b - a; change = d === 0 ? '—' : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)}`; tone = d > 0 ? 'text-rag-green' : d < 0 ? 'text-rag-red' : tone; }
+              else if (b !== 0 && !/rate/i.test(r.label)) { const d = ((a - b) / Math.abs(b)) * 100; change = `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${inr(Math.abs(d), 1)}%`; tone = d > 0 ? 'text-rag-green' : d < 0 ? 'text-rag-red' : tone; }
+              else if (/rate/i.test(r.label)) { const d = a - b; change = `${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${inr(Math.abs(d), 1)} pts`; tone = d > 0 ? 'text-rag-green' : d < 0 ? 'text-rag-red' : tone; }
+            } else if (compare && isSeo && a !== null && b === null && sel > 0) { change = 'new'; tone = 'text-rag-green'; }
+            else if (compare && isSeo && a === null && b !== null) { change = 'lost'; tone = 'text-rag-red'; }
+            return (
+              <tr key={ri} className="border-b border-ink-800 last:border-0 hover:bg-white/[0.02]">
+                <td className={`sticky left-0 z-10 bg-ink-850 py-1.5 pr-3 ${r.sub ? 'pl-4 text-gray-400' : 'text-gray-200'}`}>{r.sub ? `— ${r.label}` : r.label}</td>
+                {months.map((i) => {
+                  const c = r.cells[i] ?? '';
+                  return <td key={i} className={`whitespace-nowrap px-2 py-1.5 text-right tabular-nums ${i === sel ? 'bg-teal-400/[0.07]' : ''} ${isSeo ? rankTone(c) : c ? 'text-gray-100' : ''}`}>{c || <span className="text-ink-600">·</span>}</td>;
+                })}
+                {compare && <td className={`whitespace-nowrap px-2 py-1.5 text-right text-xs ${tone}`}>{change}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function MarketingBoard({ dashboards, initialBrand, initialMonth }: { dashboards: MktDashboard[]; initialBrand?: string; initialMonth?: string }) {
+  const filled = dashboards.filter((d) => activeMonths(d).length);
+  const [brand, setBrand] = useState<string>(() =>
+    dashboards.find((d) => d.key === initialBrand || d.name === initialBrand)?.key ?? (initialBrand === 'all' ? 'all' : filled[0]?.key ?? dashboards[0]?.key ?? 'all'));
+  const allMonths = useMemo(() => [...new Set(dashboards.flatMap((d) => d.months))].sort(), [dashboards]);
+  const current = dashboards.find((d) => d.key === brand);
+  const months = current?.months ?? allMonths;
+  const active = current ? activeMonths(current) : [...new Set(filled.flatMap(activeMonths))].sort();
+  const latest = active.at(-1) ?? months[0];
+  const [pick, setPick] = useState<string | undefined>(initialMonth);
+  const month = pick && months.includes(pick) ? pick : latest;
+  const [view, setView] = useState<'mom' | 'month'>('mom');
+
+  const sync = (b: string, m?: string) => {
+    const u = new URL(window.location.href);
+    u.searchParams.set('brand', b);
+    if (m) u.searchParams.set('month', m); else u.searchParams.delete('month');
+    window.history.replaceState(null, '', u.toString());
+  };
+  const chooseBrand = (b: string) => { setBrand(b); sync(b, pick); };
+  const chooseMonth = (m: string) => { setPick(m); sync(brand, m); };
+  const mi = months.indexOf(month);
+
+  if (!dashboards.length)
+    return <div className="card card-pad text-sm text-gray-400">No client dashboards synced yet. Go to Settings → Sync integrations → Run now.</div>;
+
+  return (
+    <div className="space-y-4">
+      {/* Brand picker */}
+      <div className="flex flex-wrap gap-1.5">
+        {dashboards.map((d) => {
+          const empty = !activeMonths(d).length;
+          const flag = !empty && watchList(d, activeMonths(d).at(-1)!).length > 0;
+          return (
+            <button key={d.key} onClick={() => chooseBrand(d.key)}
+              className={`relative rounded-full border px-3 py-1 text-xs transition ${brand === d.key ? 'border-teal-400 bg-teal-400/15 text-teal-200' : 'border-ink-700 text-gray-300 hover:border-ink-500'} ${empty ? 'opacity-60' : ''}`}
+              title={empty ? 'Sheet not filled yet' : flag ? 'Needs attention' : undefined}>
+              {d.name}{empty && ' · not filled'}
+              {flag && <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rag-red" />}
+            </button>
+          );
+        })}
+        <button onClick={() => chooseBrand('all')}
+          className={`rounded-full border px-3 py-1 text-xs ${brand === 'all' ? 'border-teal-400 bg-teal-400/15 text-teal-200' : 'border-ink-700 text-gray-300 hover:border-ink-500'}`}>All brands</button>
+      </div>
+
+      {/* Month picker */}
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs uppercase tracking-wide text-gray-400">Month</span>
+        <button disabled={mi <= 0} onClick={() => chooseMonth(months[mi - 1])} className="rounded border border-ink-700 px-2 py-1 text-sm text-gray-300 disabled:opacity-30 hover:border-ink-500" aria-label="Previous month">‹</button>
+        <div className="flex flex-wrap gap-1">
+          {months.map((m) => {
+            const has = active.includes(m);
+            return (
+              <button key={m} onClick={() => chooseMonth(m)}
+                className={`rounded-md border px-2 py-1 text-xs ${m === month ? 'border-teal-400 bg-teal-400 font-semibold text-ink-950' : has ? 'border-ink-700 text-gray-200 hover:border-ink-500' : 'border-ink-800 text-ink-500 hover:border-ink-700'}`}
+                title={has ? undefined : 'No data in the sheet for this month yet'}>{monthName(m)}</button>
+            );
+          })}
+        </div>
+        <button disabled={mi >= months.length - 1} onClick={() => chooseMonth(months[mi + 1])} className="rounded border border-ink-700 px-2 py-1 text-sm text-gray-300 disabled:opacity-30 hover:border-ink-500" aria-label="Next month">›</button>
+        {current && (
+          <div className="ml-auto flex overflow-hidden rounded-md border border-ink-700 text-xs">
+            <button onClick={() => setView('mom')} className={`px-3 py-1 ${view === 'mom' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>Month on month</button>
+            <button onClick={() => setView('month')} className={`px-3 py-1 ${view === 'month' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>This month vs last</button>
+          </div>
+        )}
+      </div>
+
+      {current ? <BrandSheet d={current} month={month} view={view} /> : <AllBrands dashboards={dashboards} month={month} onOpen={chooseBrand} />}
+    </div>
+  );
+}
+
+function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 'mom' | 'month' }) {
+  const labels = d.months.map((m) => monthName(m));
+  const sel = d.months.indexOf(month);
+  const cols = view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
+  const hasData = activeMonths(d).includes(month);
+  const watch = hasData ? watchList(d, month) : [];
+  const updated = d.settings.find(([k]) => /last updated/i.test(k))?.[1];
+  const fy = d.settings.find(([k]) => /financial year/i.test(k))?.[1];
+  return (
+    <div className="space-y-4">
+      <div className="card card-pad">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="h-display text-2xl">{d.title} — Monthly Performance Dashboard</h2>
+            <p className="mt-0.5 text-xs text-gray-400">Prepared by Andreal · Updated every Saturday · FY {fy || '2026-27'} (April–March){updated ? ` · Last updated ${updated}` : ''}</p>
+          </div>
+          <a href={`https://docs.google.com/spreadsheets/d/${d.sheetId}/edit`} target="_blank" rel="noreferrer" className="text-xs text-teal-300 hover:underline">Open sheet ↗</a>
+        </div>
+        <div className="mt-2 text-sm text-gray-300">Showing <span className="font-semibold text-white">{monthName(month, true)}</span>{!hasData && <span className="text-rag-amber"> — no figures in the sheet for this month yet</span>}</div>
+        {watch.length > 0 && (
+          <ul className="mt-2 space-y-0.5 rounded-lg border border-rag-red/40 bg-rag-red/[0.06] px-3 py-2 text-xs text-coral-300">
+            {watch.map((w) => <li key={w}>● {w}</li>)}
+          </ul>
+        )}
+      </div>
+
+      {hasData && (
+        <div className="grid gap-3 lg:grid-cols-3">
+          {cardsFor(d, month).map((g) => {
+            const shown = g.cards.filter((c) => c.value !== undefined);
+            return (
+              <div key={g.section}>
+                <div className="kicker mb-1.5">{g.section} · {monthName(month)}</div>
+                {shown.length ? <div className="grid grid-cols-2 gap-2">{shown.map((c) => <KCard key={c.label} c={c} />)}</div>
+                  : <div className="card px-3 py-3 text-xs text-ink-500">Not filled in the sheet for this month.</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {d.sections.map((s) => (
+        <div key={s.key} className="card card-pad space-y-3">
+          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">{s.title}</h3>
+          {s.tables.map((t, ti) => {
+            const isSeo = /keyword/i.test(t.header);
+            return (
+              <div key={ti}>
+                {isSeo && <div className="mb-1 text-[11px] text-gray-400">Green = top 3 · teal = top 10 · amber = 11–30 · grey = beyond 30 or N/A</div>}
+                <SheetTable t={t} cols={cols} labels={labels} sel={sel} isSeo={isSeo} compare={view === 'month'} />
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AllBrands({ dashboards, month, onOpen }: { dashboards: MktDashboard[]; month: string; onOpen: (k: string) => void }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      {dashboards.map((d) => {
+        const has = activeMonths(d).includes(month);
+        const m = d.metrics[month];
+        const s = d.seo[month];
+        const watch = has ? watchList(d, month) : [];
+        const er = engRate(m);
+        const rows: [string, string][] = [
+          ['Reach', m?.reach !== undefined ? inr(m.reach) : '—'],
+          ['Engagement rate', er !== undefined ? `${inr(er, 1)}%` : '—'],
+          ['Follower growth', growth(m) !== undefined ? inr(growth(m)!) : '—'],
+          ['Organic traffic', m?.organicTraffic !== undefined ? inr(m.organicTraffic) : '—'],
+          ['Keywords in top 10', s ? `${s.top10} of ${s.keywords}` : '—'],
+          ['Business value', m?.revenueInfluenced !== undefined ? `₹${inr(m.revenueInfluenced)}` : '—'],
+        ];
+        return (
+          <button key={d.key} onClick={() => onOpen(d.key)} className="card card-pad text-left transition hover:border-teal-400/60">
+            <div className="flex items-start justify-between gap-2">
+              <div className="font-display font-bold text-white">{d.name}</div>
+              {watch.length > 0 && <span className="rounded-full bg-rag-red/15 px-2 py-0.5 text-[10px] text-coral-300">Needs attention</span>}
+            </div>
+            {has ? (
+              <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                {rows.map(([k, v]) => (<div key={k} className="flex justify-between gap-2 border-b border-ink-800 py-0.5"><dt className="text-gray-400">{k}</dt><dd className="tabular-nums text-gray-100">{v}</dd></div>))}
+              </dl>
+            ) : <div className="mt-2 text-xs text-ink-500">No figures for {monthName(month, true)} yet.</div>}
+            {watch.length > 0 && <div className="mt-2 text-[11px] text-coral-300">{watch[0]}</div>}
+            <div className="mt-2 text-[11px] text-teal-300">Open dashboard →</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+

@@ -8,8 +8,10 @@ import OpsProjectTable from '@/components/records/OpsProjectTable';
 import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
 import { getBoard } from '@/server/board';
+import MarketingBoard from '@/components/marketing/MarketingBoard';
+import { getMarketingDashboards } from '@/server/integrations/marketing-sheets';
 
-type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string }> };
+type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string }> };
 
 export default async function DeptPage({ params, searchParams }: Props) {
   const user = await requireUser();
@@ -19,6 +21,22 @@ export default async function DeptPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const company = scopeCompany(user, sp.company);
   const cfg = DEPARTMENTS[dept];
+  if (dept === 'marketing' && sp.view !== 'records' && !sp.where && company !== 'Anderson') {
+    const dashboards = await getMarketingDashboards();
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="kicker">Department data</div>
+            <h1 className="h-display mt-1 text-3xl">Marketing — client dashboards</h1>
+            <p className="mt-1 text-sm text-gray-400">Every brand&apos;s Standard Client Dashboard sheet, live: Organic (social), SEO and Performance (paid), month on month. Synced daily at 06:00.</p>
+          </div>
+          <a href="/d/marketing?view=records" className="text-xs text-gray-400 hover:text-teal-300">Record list →</a>
+        </div>
+        <MarketingBoard dashboards={dashboards} initialBrand={sp.brand} initialMonth={sp.month} />
+      </div>
+    );
+  }
   const records = await listRecords(dept, company);
   const canEdit = canEditDept(user, dept);
   const kpiIds = DEPT_PAGE_KPIS[dept] ?? [];
