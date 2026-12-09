@@ -2,8 +2,13 @@
 import { useMemo, useState } from 'react';
 import type { MktDashboard, MktTable } from '@/server/integrations/marketing-layout';
 
-const monthName = (ym: string, long = false) =>
-  new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit', timeZone: 'UTC' }).replace(' ', long ? ' ' : '-');
+const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "2026-09" → "Sep-26" (as the sheet writes it) or "September 2026". */
+const monthName = (ym: string, long = false) => {
+  const [y, m] = ym.split('-').map(Number);
+  return long ? `${LONG[m - 1]} ${y}` : `${SHORT[m - 1]}-${String(y).slice(2)}`;
+};
 const inr = (v: number, dp = 0) => v.toLocaleString('en-IN', { maximumFractionDigits: dp });
 const num = (s: string) => {
   const t = s.replace(/[₹,+\s]/g, '').replace(/%$/, '');
