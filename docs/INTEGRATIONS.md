@@ -40,6 +40,18 @@ Client and service come from custom fields named Client / Service when present, 
 (`ZOHO_PROJECTS_COMPANY=Anderson` to change; a custom field "Company" containing Anderson wins).
 `/api/integrations/zoho-projects/sample` (admin) shows the raw project fields for tuning.
 
+## Client dashboards → Marketing
+The Standard Client Dashboard sheets ("<Brand> — Monthly Dashboard (FY26-27)"), read through the Accounts Apps Script
+link (`feed=sheets`, `tab=all`). Every sheet must be shared with the account that deployed the script. Brands are listed
+in `server/integrations/marketing-sheets.ts`; add more with `MARKETING_SHEET_IDS` (comma-separated ids).
+- Each dashboard tab (Baldwin: Patna / Jamshedpur / Sophia) → one Marketing record per month: followers & growth
+  (FB, IG), reach, engagement (likes + shares + comments), posts, organic traffic, ad spend, leads, qualified, forms /
+  registrations, admissions, business value (→ ROI)
+- SEO tab → keywords ranked, in top 10, average position, improved / dropped / lost from top 10 vs last month
+- Settings tab → engagement benchmark
+- Latest filled month per brand drives the KPI tiles and the alerts (engagement −30%, below benchmark, follower loss,
+  SEO drops). Months are re-read every sync, so Saturday updates appear the next morning (or on "Run now").
+
 ## HR sheets → HR
 Read through the same Apps Script link as the Accounts sheet (`feed=sheets`), so nothing new to paste — but the
 script's deployment must be on the version that has `readSheets_`, and every HR sheet must be shared with the Google

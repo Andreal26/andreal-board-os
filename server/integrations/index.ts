@@ -7,6 +7,7 @@ import { syncLinkedIn } from '@/server/integrations/linkedin';
 import { syncAccountsSheet, accountsSheetConnection } from '@/server/integrations/accounts-sheet';
 import { syncZohoProjects } from '@/server/integrations/zoho-projects';
 import { syncHrSheets } from '@/server/integrations/hr-sheets';
+import { syncMarketingSheets } from '@/server/integrations/marketing-sheets';
 export { syncMonths, fetchJson } from '@/server/integrations/shared';
 
 /**
@@ -30,6 +31,10 @@ export const INTEGRATIONS: Integration[] = [
   {
     key: 'zoho_projects', name: 'Zoho Projects', feeds: 'Operations (projects → jobs)', envFlag: 'ZOHO_PROJECTS_ENABLED',
     requiredEnv: ['ZOHO_CLIENT_ID', 'ZOHO_CLIENT_SECRET'], run: syncZohoProjects,
+  },
+  {
+    key: 'marketing_sheets', name: 'Client dashboards (Google Sheets)', feeds: 'Marketing (social, SEO, paid — every brand, month on month)', envFlag: 'MARKETING_SHEETS_ENABLED',
+    requiredEnv: [], run: syncMarketingSheets,
   },
   {
     key: 'hr_sheets', name: 'HR sheets (Google Sheets)', feeds: 'HR (attendance, leave balance, hiring, appraisal)', envFlag: 'HR_SHEETS_ENABLED',
@@ -64,7 +69,7 @@ export async function integrationStatus(i: Integration) {
   let connected = true;
   if (i.key === 'zoho') connected = !!(await zohoConnection('crm')).refreshToken;
   if (i.key === 'zoho_projects') connected = !!(await zohoConnection('projects')).refreshToken;
-  if (i.key === 'accounts_sheet' || i.key === 'hr_sheets') connected = !!(await accountsSheetConnection()).url;
+  if (i.key === 'accounts_sheet' || i.key === 'hr_sheets' || i.key === 'marketing_sheets') connected = !!(await accountsSheetConnection()).url;
   return { enabled, missing, connected, ready: enabled && missing.length === 0 && connected };
 }
 

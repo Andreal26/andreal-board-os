@@ -1,0 +1,204 @@
+import { query } from '@/db/client';
+import { upsertExternal } from '@/server/records';
+import { fetchJson } from '@/server/integrations/shared';
+import { accountsSheetConnection } from '@/server/integrations/accounts-sheet';
+import type { RecordData } from '@/types';
+
+/**
+ * Standard Client Dashboard sheets ("<Brand> — Monthly Dashboard (FY26-27)") → Marketing tab.
+ * One record per brand dashboard tab (Baldwin: one per branch) per month, plus SEO keyword stats per brand.
+ * Read through the same Apps Script link as the Accounts sheet (feed=sheets, tab=all); every sheet must be shared with
+ * the Google account that deployed that script. Add brands with MARKETING_SHEET_IDS (comma-separated ids).
+ */
+const SOURCE = 'mktsheets';
+
+const DEFAULT_SHEETS = [
+  '18vwWKY7-zK8WRix5mjX2Ytr33tuxIvZg2ctX8kW38I8', // Baldwin
+  '1QTuNinDVhLocVXMYIPHqESIsptXcbKbeQa8G8XAItGU',
+  '1bmuX65Ja2AY9NUVKbKoU6UT10z4S1xAn73P6Y1EuxQM',
+  '1jVRnSwQhP8T-jsUfdFbP3gpFcshkUMFV4K-Bd9QOCTw',
+  '13J3_ieCRU63vE9sbNwFfck-HaMQ8qy82V8QTCe_jj4w',
+  '1A8smvakYnu42bTwdQhCmYi_K8UM0o7xXbmRcSM1xARY',
+  '1uyL6fd1TPAuZ8wvRbMnGRx9115HP0p5oD07RNl0nakM',
+];
+export const marketingSheetIds = () =>
+  [...new Set([...DEFAULT_SHEETS, ...(process.env.MARKETING_SHEET_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)])];
+
+type Tab = { name: string; values: string[][] };
+type Feed = { error?: string; sheets?: Record<string, { error?: string; title?: string; picked?: Tab[] }> };
+
+const str = (v: unknown) => String(v ?? '').trim();
+/** "₹13,940.80" / "+285" / "8.7%" / "1,158,818" → number; "", "N/A", "-" → null */
+export function cellNum(v: unknown): number | null {
+  const s = str(v).replace(/[₹,+\s]/g, '').replace(/%$/, '');
+  if (!s || /^(n\/?a|-|—)$/i.test(s)) return null;
+  const x = Number(s);
+  return Number.isFinite(x) ? x : null;
+}
+const MONTHS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+/** "Apr-26" → "2026-04" */
+function monthKey(v: string): string | null {
+  const m = str(v).match(/^([A-Za-z]{3})[a-z]*[-\s'](\d{2})$/);
+  return m && MONTHS[m[1].toLowerCase()] ? `20${m[2]}-${MONTHS[m[1].toLowerCase()]}` : null;
+}
+const monthEnd = (ym: string) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+const monthLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+/** Row label → field. Facebook/Instagram split rows of spend/leads are skipped in favour of their totals. */
+const ROWS: [RegExp, string][] = [
+  [/^followers.*(facebook|\bfb\b)/i, 'followersFb'],
+  [/^followers.*(instagram|\big\b)/i, 'followersIg'],
+  [/^follower growth.*(facebook|\bfb\b)/i, 'followerGrowthFb'],
+  [/^follower growth.*(instagram|\big\b)/i, 'followerGrowthIg'],
+  [/^reach/i, 'reach'],
+  [/^impressions/i, 'impressions'],
+  [/^engagement\s*\(total/i, 'engagements'],
+  [/^[—–-]?\s*likes/i, 'likes'],
+  [/^[—–-]?\s*shares/i, 'shares'],
+  [/^[—–-]?\s*comments/i, 'comments'],
+  [/^posts published/i, 'postsPublished'],
+  [/^organic traffic/i, 'organicTraffic'],
+  [/^clicks/i, 'clicks'],
+  [/^ad spend/i, 'actualSpend'],
+  [/^(ad |paid |total )?leads/i, 'leads'],
+  [/^qualified/i, 'mql'],
+  [/^(forms taken|registrations)/i, 'formsTaken'],
+  [/^admissions/i, 'admissions'],
+  [/^business value/i, 'revenueInfluenced'],
+];
+const SPLIT = /(facebook|instagram|\bfb\b|\big\b)/i;
+
+export interface MonthRow { month: string; data: Record<string, number> }
+
+/** Parse one dashboard tab into month → metrics. */
+export function parseDashboardTab(values: string[][]): { title: string; months: MonthRow[] } {
+  const title = str(values[0]?.[0]).replace(/\s*[—–-]\s*Monthly Performance Dashboard.*$/i, '').trim();
+  const byMonth = new Map<string, Record<string, number>>();
+  let cols: (string | null)[] = [];
+  for (const row of values) {
+    const label = str(row[0]);
+    const mk = row.slice(1).map((c) => monthKey(str(c)));
+    if (mk.filter(Boolean).length >= 3) { cols = [null, ...mk]; continue; }
+    if (!cols.length || !label) continue;
+    const hit = ROWS.find(([re]) => re.test(label));
+    if (!hit) continue;
+    const field = hit[1];
+    if (['actualSpend', 'leads'].includes(field) && SPLIT.test(label) && !/total/i.test(label)) continue;
+    cols.forEach((m, i) => {
+      if (!m) return;
+      const v = cellNum(row[i]);
+      if (v === null) return;
+      const rec = byMonth.get(m) ?? {};
+      if (rec[field] === undefined) rec[field] = v;
+      byMonth.set(m, rec);
+    });
+  }
+  const months = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, data]) => {
+    if (data.engagements === undefined && (data.likes ?? data.shares ?? data.comments) !== undefined)
+      data.engagements = (data.likes ?? 0) + (data.shares ?? 0) + (data.comments ?? 0);
+    return { month, data };
+  });
+  return { title, months };
+}
+
+export interface SeoMonth { keywords: number; top10: number; avgRank: number | null; improved: number; dropped: number; lostTop10: number; dropList: string[] }
+
+/** SEO tab: "Keyword, Apr-26 … Mar-27" with Google positions (lower is better). */
+export function parseSeo(values: string[][]): Map<string, SeoMonth> {
+  const hi = values.findIndex((r) => /^keyword/i.test(str(r[0])) && r.slice(1).some((c) => monthKey(str(c))));
+  const out = new Map<string, SeoMonth>();
+  if (hi < 0) return out;
+  const cols = values[hi].map((c, i) => (i ? monthKey(str(c)) : null));
+  const rows = values.slice(hi + 1).filter((r) => str(r[0]) && !/^backlinks/i.test(str(r[0])));
+  const end = rows.length;
+  const kw = rows.slice(0, end).filter((r) => r.slice(1).some((c) => cellNum(c) !== null || /n\/a/i.test(str(c))));
+  cols.forEach((m, i) => {
+    if (!m) return;
+    const ranks = kw.map((r) => cellNum(r[i]));
+    if (!ranks.some((x) => x !== null)) return;
+    const prev = i > 1 ? kw.map((r) => cellNum(r[i - 1])) : kw.map(() => null);
+    const nums = ranks.filter((x): x is number => x !== null);
+    let improved = 0, dropped = 0, lostTop10 = 0;
+    const dropList: string[] = [];
+    ranks.forEach((r, k) => {
+      const p = prev[k];
+      if (p === null) { if (r !== null && i > 1 && kw[k][i - 1] !== undefined && str(kw[k][i - 1])) improved++; return; }
+      if (r === null) { dropped++; if (p <= 10) lostTop10++; dropList.push(`${str(kw[k][0])} (${p} → not ranked)`); return; }
+      if (r < p) improved++;
+      if (r - p >= 3) { dropped++; dropList.push(`${str(kw[k][0])} (${p} → ${r})`); }
+      if (p <= 10 && r > 10) lostTop10++;
+    });
+    out.set(m, {
+      keywords: nums.length,
+      top10: nums.filter((x) => x <= 10).length,
+      avgRank: nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 10) / 10 : null,
+      improved, dropped, lostTop10, dropList: dropList.slice(0, 6),
+    });
+  });
+  return out;
+}
+
+const brandOf = (title: string) => title.replace(/\s*[—–-]?\s*Monthly Dashboard.*$/i, '').trim() || title;
+const SKIP_TABS = /^(read ?me|seo|settings|data)$/i;
+
+export async function marketingFeedUrl() {
+  const { url } = await accountsSheetConnection();
+  if (!url) throw new Error('Connect the Accounts sheet link first (Settings) — Marketing uses the same Apps Script link');
+  const specs = marketingSheetIds().map((id, i) => ({ key: `m${i}`, id, tab: 'all', skip: '^(read ?me|data)$' }));
+  return `${url}&feed=sheets&specs=${encodeURIComponent(JSON.stringify(specs))}`;
+}
+
+export async function syncMarketingSheets(): Promise<number> {
+  const body = (await fetchJson(await marketingFeedUrl(), { redirect: 'follow' })) as Feed;
+  if (body.error) throw new Error(`Apps Script: ${body.error}`);
+  if (!body.sheets) throw new Error('The Apps Script link needs its latest version (tab=all support)');
+  const ids = marketingSheetIds();
+  const seen: string[] = [];
+  const problems: string[] = [];
+  for (const [i, id] of ids.entries()) {
+    const sheet = body.sheets[`m${i}`];
+    if (!sheet || sheet.error || !sheet.picked) { problems.push(`${id}: ${sheet?.error ?? 'missing'}`); continue; }
+    const brand = brandOf(str(sheet.title));
+    const tabs = sheet.picked;
+    const settings = tabs.find((t) => /^settings$/i.test(t.name))?.values ?? [];
+    const benchRow = settings.find((r) => /engagement benchmark/i.test(str(r[0])));
+    const benchmark = benchRow ? cellNum(benchRow[1]) : null;
+    const seo = parseSeo(tabs.find((t) => /^seo$/i.test(t.name))?.values ?? []);
+    const dash = tabs.filter((t) => !SKIP_TABS.test(t.name)).map((t) => ({ tab: t.name, ...parseDashboardTab(t.values) })).filter((d) => d.months.length);
+    for (const [di, d] of dash.entries()) {
+      const name = dash.length > 1 ? `${brand} — ${d.tab}` : brand;
+      const withActivity = d.months.filter((m) => ['reach', 'engagements', 'followersFb', 'followersIg', 'organicTraffic', 'leads'].some((k) => m.data[k] !== undefined));
+      const latest = withActivity.at(-1)?.month;
+      for (const [mi, m] of d.months.entries()) {
+        const prev = mi > 0 ? d.months[mi - 1].data : undefined;
+        const s = di === 0 ? seo.get(m.month) : undefined;
+        const engChange = prev?.engagements && m.data.engagements !== undefined ? Math.round(((m.data.engagements - prev.engagements) / prev.engagements) * 1000) / 10 : undefined;
+        const data: RecordData = {
+          company: 'Andreal',
+          campaignName: name,
+          client: brand,
+          branch: dash.length > 1 ? d.tab : undefined,
+          channel: 'Multi-channel',
+          objective: 'Lead Generation',
+          startDate: `${m.month}-01`,
+          endDate: monthEnd(m.month),
+          month: monthLabel(m.month),
+          ...m.data,
+          ...(benchmark !== null ? { engagementBenchmark: benchmark } : {}),
+          ...(engChange !== undefined ? { engagementChangePct: engChange } : {}),
+          ...(s ? { seoKeywords: s.keywords, seoTop10: s.top10, seoAvgRank: s.avgRank ?? undefined, seoImproved: s.improved, seoDropped: s.dropped, seoLostTop10: s.lostTop10, seoDropNotes: s.dropList.join('; ') || undefined } : {}),
+          isLatestMonth: m.month === latest ? 'Yes' : 'No',
+          notes: `From "${str(sheet.title)}" → ${d.tab} tab`,
+        };
+        const extId = `${id}:${d.tab}:${m.month}`;
+        seen.push(extId);
+        await upsertExternal('marketing', SOURCE, extId, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) as RecordData);
+      }
+    }
+  }
+  if (seen.length)
+    await query(`DELETE FROM records WHERE dept = 'marketing' AND source = $1 AND NOT (external_id IN (SELECT jsonb_array_elements_text($2::jsonb)))`, [SOURCE, JSON.stringify(seen)]);
+  if (problems.length) console.warn('[marketing-sheets]', problems.join(' | '));
+  if (!seen.length) throw new Error(`No dashboard data read. ${problems.join(' | ')}`.slice(0, 400));
+  return seen.length;
+}

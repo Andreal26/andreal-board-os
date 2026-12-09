@@ -1,7 +1,7 @@
 import { query } from '@/db/client';
 import { loadAll } from '@/server/records';
 import { DEPARTMENTS } from '@/config/departments';
-import { opsActive, salesOpen, hrActive, rndActive } from '@/config/metrics';
+import { opsActive, salesOpen, hrActive, rndActive, mktLatest } from '@/config/metrics';
 import { daysFromToday, escapeHtml, fmtLakh, n0 } from '@/lib/utils';
 import type { Alert, DeptKey, RecordData } from '@/types';
 import { boardEmails, emailShell, sendMail, appUrl } from '@/server/mailer';
@@ -40,6 +40,15 @@ export const RULES: Record<DeptKey, Rule[]> = {
       ? { rule: 'sales_escalation', severity: 'high', message: `Escalation requested${r.keyObjection ? ` — objection: ${r.keyObjection}` : ''}`, owner: r.salesOwner } : null,
   ],
   marketing: [
+    (r) => mktLatest(r) && Number(r.engagementChangePct) <= -30
+      ? { rule: 'mkt_engagement_drop', severity: 'medium', message: `${r.month}: engagement down ${Math.abs(Number(r.engagementChangePct))}% vs previous month`, owner: r.actionOwner } : null,
+    (r) => { const rate = Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
+      return mktLatest(r) && rate !== null && r.engagementBenchmark !== undefined && rate < Number(r.engagementBenchmark)
+        ? { rule: 'mkt_below_benchmark', severity: 'low', message: `${r.month}: engagement rate ${rate.toFixed(1)}% below the ${r.engagementBenchmark}% benchmark`, owner: r.actionOwner } : null; },
+    (r) => mktLatest(r) && (Number(r.followerGrowthFb) < 0 || Number(r.followerGrowthIg) < 0)
+      ? { rule: 'mkt_follower_drop', severity: 'low', message: `${r.month}: followers fell (FB ${r.followerGrowthFb ?? '—'}, IG ${r.followerGrowthIg ?? '—'})`, owner: r.actionOwner } : null,
+    (r) => mktLatest(r) && (Number(r.seoDropped) > 0 || Number(r.seoLostTop10) > 0)
+      ? { rule: 'mkt_seo_drop', severity: Number(r.seoLostTop10) > 0 ? 'medium' : 'low', message: `${r.month}: ${r.seoDropped} keyword(s) dropped, ${r.seoLostTop10} lost from top 10${r.seoDropNotes ? ` — ${String(r.seoDropNotes).slice(0, 140)}` : ''}`, owner: r.actionOwner } : null,
     (r) => n0(r.leads) > 0 && r.cpl && r.cpl > 600
       ? { rule: 'mkt_high_cpl', severity: 'medium', message: `CPL ₹${r.cpl} on ${r.channel ?? 'campaign'}`, owner: r.actionOwner } : null,
     (r) => n0(r.actualSpend) > 5000 && n0(r.leads) === 0

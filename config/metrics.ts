@@ -21,6 +21,13 @@ const todayStr = () => todayUTC().toISOString().slice(0, 10);
 export const opsActive = (r: RecordData) => !['Delivered', 'Closed'].includes(r.deliveryStatus);
 export const opsAtRisk = (r: RecordData) => opsActive(r) && ['Delayed', 'At Risk'].includes(r.deliveryStatus);
 export const salesOpen = (r: RecordData) => (r.dealStatus ?? 'Open') === 'Open';
+export const mktLatest = (r: RecordData) => r.isLatestMonth === 'Yes';
+/** Latest-month marketing warning signs (also used by alerts). */
+export const mktFlag = (r: RecordData) => {
+  const rate = Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
+  return (Number(r.engagementChangePct) <= -30) || (rate !== null && r.engagementBenchmark !== undefined && rate < Number(r.engagementBenchmark))
+    || Number(r.followerGrowthFb) < 0 || Number(r.followerGrowthIg) < 0 || Number(r.seoDropped) > 0 || Number(r.seoLostTop10) > 0;
+};
 export const hrActive = (r: RecordData) => ['Active', 'Probation', 'Notice'].includes(r.employmentStatus);
 export const rndActive = (r: RecordData) => !['Launch', 'Paused'].includes(r.stage);
 const isPast = (d: unknown) => !!d && String(d).slice(0, 10) < todayStr();
@@ -123,6 +130,19 @@ export const METRICS: Metric[] = [
       const rows = d.marketing.filter((r) => inPeriod(r.startDate, p));
       return div(sum(rows, 'sql'), sum(rows, 'mql'), true);
     } },
+  { id: 'mkt_latest_reach', label: 'Reach (latest month)', dept: 'marketing', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Total FB + Instagram reach across brands, latest filled month of each client dashboard.', compute: (d) => sum(d.marketing.filter(mktLatest), 'reach') },
+  { id: 'mkt_latest_eng_rate', label: 'Engagement rate (latest)', dept: 'marketing', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Total engagement ÷ total reach, latest month across brands.',
+    compute: (d) => { const l = d.marketing.filter(mktLatest); const reach = sum(l, 'reach'); return reach ? Math.round((sum(l, 'engagements') / reach) * 1000) / 10 : null; } },
+  { id: 'mkt_latest_followers', label: 'Follower growth (latest)', dept: 'marketing', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'New FB + Instagram followers across brands, latest month.', compute: (d) => d.marketing.filter(mktLatest).reduce((a, r) => a + (Number(r.followerGrowthFb) || 0) + (Number(r.followerGrowthIg) || 0), 0) },
+  { id: 'mkt_latest_traffic', label: 'Organic traffic (latest)', dept: 'marketing', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Organic website traffic across brands, latest month.', compute: (d) => sum(d.marketing.filter(mktLatest), 'organicTraffic') },
+  { id: 'mkt_seo_top10', label: 'SEO keywords in top 10', dept: 'marketing', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Tracked keywords ranking on Google page 1, latest month.', compute: (d) => sum(d.marketing.filter(mktLatest), 'seoTop10') },
+  { id: 'mkt_watch', label: 'Brands needing attention', dept: 'marketing', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: 'Latest month: engagement down 30%+, below benchmark, followers lost, or SEO keywords dropped.', compute: (d) => d.marketing.filter((r) => mktLatest(r) && mktFlag(r)).length },
   { id: 'mkt_revenue_influenced', label: 'Revenue influenced', dept: 'marketing', unit: 'currency', kind: 'flow', better: 'higher', agg: 'sum',
     help: 'Revenue attributed to campaigns in the period.', compute: (d, p) => sum(d.marketing.filter((r) => inPeriod(r.startDate, p)), 'revenueInfluenced') },
 
@@ -204,12 +224,19 @@ export const EXECUTIVE_METRICS = [
 
 /** KPI strip at the top of each department's data page. */
 export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
+  marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_followers', 'mkt_latest_traffic', 'mkt_seo_top10', 'mkt_watch'],
   hr: ['hr_headcount', 'hr_on_leave_today', 'hr_wfh_today', 'hr_leaves_month', 'hr_low_leave', 'hr_new_hires'],
   operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_active_jobs', 'ops_delayed_jobs'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
 export const KPI_LINKS: Record<string, string> = {
+  mkt_latest_reach: '/d/marketing?where=isLatestMonth:Yes',
+  mkt_latest_eng_rate: '/d/marketing?where=isLatestMonth:Yes',
+  mkt_latest_followers: '/d/marketing?where=isLatestMonth:Yes',
+  mkt_latest_traffic: '/d/marketing?where=isLatestMonth:Yes',
+  mkt_seo_top10: '/d/marketing?where=seoTop10:>0',
+  mkt_watch: '/d/marketing?where=isLatestMonth:Yes',
   hr_headcount: '/d/hr',
   hr_on_leave_today: '/d/hr?where=todayStatus:Leave|Half Day',
   hr_wfh_today: '/d/hr?where=todayStatus:WFH|OD',

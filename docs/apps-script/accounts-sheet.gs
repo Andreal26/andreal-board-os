@@ -47,14 +47,15 @@ function doGet(e) {
 
 /**
  * Generic read-only feed for other Board OS sheets (HR attendance, leave, appraisal, hiring…).
- * specs = [{ key, id, tab }] where tab is 'first', 'month' (this + last month's attendance tab) or an exact tab name.
+ * specs = [{ key, id, tab, skip }] where tab is 'first', 'month' (this + last month's attendance tab), 'all' (every tab
+ * except those matching the skip regex) or an exact tab name.
  * The sheets must be shared with the account that deployed this script.
  */
 function readSheets_(specs) {
   const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
   const m = Number(Utilities.formatDate(new Date(), 'Asia/Kolkata', 'M')) - 1;
   const out = { fetchedAt: new Date().toISOString(), sheets: {} };
-  specs.slice(0, 10).forEach(function (spec) {
+  specs.slice(0, 20).forEach(function (spec) {
     try {
       const ss = SpreadsheetApp.openById(spec.id);
       const sheets = ss.getSheets();
@@ -66,6 +67,9 @@ function readSheets_(specs) {
           const name = names.filter(function (n) { return /att/i.test(n) && n.toLowerCase().indexOf(mon) === 0; })[0];
           if (name) picked.push(name);
         });
+      } else if (spec.tab === 'all') {
+        const skip = spec.skip ? new RegExp(spec.skip, 'i') : null;
+        picked = names.filter(function (n) { return !skip || !skip.test(n); }).slice(0, 12);
       } else if (spec.tab && spec.tab !== 'first') {
         if (names.indexOf(spec.tab) >= 0) picked.push(spec.tab);
       } else {

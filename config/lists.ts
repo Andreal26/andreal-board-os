@@ -20,7 +20,7 @@ export const LISTS = {
   DealStatus: ['Open', 'Won', 'Lost', 'Dormant'],
   LeadQuality: ['Hot', 'Warm', 'Cold', 'Unqualified'],
   CampaignObjective: ['Awareness', 'Lead Generation', 'Conversion', 'Retargeting', 'Trust Building', 'Retention'],
-  Channel: ['LinkedIn', 'Meta', 'Google', 'Email', 'WhatsApp', 'Website', 'Referral', 'Offline', 'Other'],
+  Channel: ['Multi-channel', 'LinkedIn', 'Meta', 'Google', 'Email', 'WhatsApp', 'Website', 'Referral', 'Offline', 'Other'],
   LeadSource: ['Cold Call', 'Email', 'LinkedIn', 'Meta', 'Google', 'WhatsApp', 'Website', 'Employee Referral', 'External Referral', 'Existing Client', 'Offline', 'Other'],
   Segment: ['Education', 'Real Estate', 'Hospitality', 'MSME / Manufacturing', 'Corporate', 'Healthcare', 'Government / PSU', 'Other'],
   HRStatus: ['Active', 'Probation', 'Notice', 'Freelancer', 'Vendor', 'Exited'],
