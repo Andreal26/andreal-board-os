@@ -8,10 +8,14 @@ import ImportDialog from '@/components/records/ImportDialog';
 interface Row { id: number; company: string; source: string; data: RecordData; updated_at: string }
 
 const DELIVERY_TONE: Record<string, string> = {
-  Delayed: 'text-rag-red', 'At Risk': 'text-rag-amber', 'On Track': 'text-rag-green', Delivered: 'text-teal-300', Closed: 'text-gray-400',
+  Delayed: 'text-rag-red', Stale: 'text-gray-500', 'At Risk': 'text-rag-amber', 'On Track': 'text-rag-green', Delivered: 'text-teal-300', Closed: 'text-gray-400',
 };
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const STALE_DAYS = 90;
+const isStale = (d: RecordData) => !['Delivered', 'Closed'].includes(String(d.deliveryStatus)) && n(d.delayDays) > STALE_DAYS;
+/** Delayed jobs more than 90 days overdue show as Stale (close them in Zoho). */
+const shownStatus = (d: RecordData) => (isStale(d) ? 'Stale' : String(d.deliveryStatus ?? '—'));
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('');
 /** Newest first = latest created in Zoho (falls back to the project key number, e.g. AN-1308). */
 const ageKey = (r: Row) => String(r.data.createdOn ?? '') || String(n(String(r.data.zohoKey ?? r.data.jobId ?? '').replace(/\D/g, ''))).padStart(10, '0');
@@ -32,7 +36,7 @@ export default function OpsProjectTable({ rows, canEdit, company, initialFilter 
     const needle = q.trim().toLowerCase();
     const out = rows.filter((r) =>
       (!status || r.data.zohoStatus === status) &&
-      (!delivery || r.data.deliveryStatus === delivery) &&
+      (!delivery || shownStatus(r.data) === delivery) &&
       (!needle || Object.values(r.data).some((v) => String(v ?? '').toLowerCase().includes(needle))));
     const val = (r: Row): string | number => (sort.key === 'age' ? ageKey(r) : (r.data[sort.key] ?? '') as string | number);
     return [...out].sort((a, b) => {
@@ -65,7 +69,7 @@ export default function OpsProjectTable({ rows, canEdit, company, initialFilter 
         </select>
         <select aria-label="Filter by delivery" className="input min-w-0 flex-1 sm:w-auto sm:flex-none" value={delivery} onChange={(e) => setDelivery(e.target.value)}>
           <option value="">All delivery</option>
-          {['On Track', 'At Risk', 'Delayed', 'Delivered', 'Closed'].map((s) => <option key={s}>{s}</option>)}
+          {['On Track', 'At Risk', 'Delayed', 'Stale', 'Delivered', 'Closed'].map((s) => <option key={s} value={s}>{s === 'Stale' ? `Stale (${STALE_DAYS}+ days overdue)` : s}</option>)}
         </select>
         <button
           className={`btn-ghost ${sort.key === 'age' ? 'border-teal-400/60 text-teal-200' : ''}`}
@@ -108,7 +112,7 @@ export default function OpsProjectTable({ rows, canEdit, company, initialFilter 
               </div>
               <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-400">
                 <div className="truncate">👤 {String(d.owner ?? '—')}</div>
-                <div className={`text-right ${DELIVERY_TONE[String(d.deliveryStatus)] ?? ''}`}>{String(d.deliveryStatus ?? '—')}{n(d.delayDays) > 0 ? ` (${n(d.delayDays)}d)` : ''}</div>
+                <div className={`text-right ${DELIVERY_TONE[shownStatus(d)] ?? ''}`}>{shownStatus(d)}{n(d.delayDays) > 0 ? ` (${n(d.delayDays)}d)` : ''}</div>
                 <div>Start {fmtDate(d.startDate as string) || '—'}</div>
                 <div className="text-right">End {fmtDate(d.committedDate as string) || '—'}</div>
               </div>
@@ -188,8 +192,8 @@ export default function OpsProjectTable({ rows, canEdit, company, initialFilter 
                   </td>
                   <td className="text-xs">{fmtDate(d.startDate as string) || '—'}</td>
                   <td className="text-xs">{fmtDate(d.committedDate as string) || '—'}</td>
-                  <td className={`text-xs ${DELIVERY_TONE[String(d.deliveryStatus)] ?? ''}`}>
-                    {String(d.deliveryStatus ?? '—')}{n(d.delayDays) > 0 ? <span className="ml-1 text-[10px]">({n(d.delayDays)}d)</span> : null}
+                  <td className={`text-xs ${DELIVERY_TONE[shownStatus(d)] ?? ''}`}>
+                    {shownStatus(d)}{n(d.delayDays) > 0 ? <span className="ml-1 text-[10px]">({n(d.delayDays)}d)</span> : null}
                   </td>
                 </tr>
               );

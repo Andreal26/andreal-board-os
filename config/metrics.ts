@@ -19,7 +19,10 @@ const todayStr = () => todayUTC().toISOString().slice(0, 10);
 
 // Row filters (shared with alert rules)
 export const opsActive = (r: RecordData) => !['Delivered', 'Closed'].includes(r.deliveryStatus);
-export const opsAtRisk = (r: RecordData) => opsActive(r) && ['Delayed', 'At Risk'].includes(r.deliveryStatus);
+/** Open jobs more than this many days past their committed date are treated as stale (to close in Zoho), not delayed. */
+export const OPS_STALE_DAYS = Number(process.env.OPS_STALE_DAYS || 90);
+export const opsStale = (r: RecordData) => opsActive(r) && n0(r.delayDays) > OPS_STALE_DAYS;
+export const opsAtRisk = (r: RecordData) => opsActive(r) && !opsStale(r) && ['Delayed', 'At Risk'].includes(r.deliveryStatus);
 export const salesOpen = (r: RecordData) => (r.dealStatus ?? 'Open') === 'Open';
 export const mktLatest = (r: RecordData) => r.isLatestMonth === 'Yes';
 /** Latest-month marketing warning signs (also used by alerts). */
@@ -37,7 +40,9 @@ export const METRICS: Metric[] = [
   { id: 'ops_active_jobs', label: 'Active projects / jobs', dept: 'operations', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
     help: 'Jobs not yet Delivered or Closed.', compute: (d) => d.operations.filter(opsActive).length },
   { id: 'ops_delayed_jobs', label: 'Delayed / at-risk jobs', dept: 'operations', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
-    help: 'Open jobs marked Delayed or At Risk. Escalate if rising.', compute: (d) => d.operations.filter(opsAtRisk).length },
+    help: `Open jobs marked Delayed or At Risk, up to ${OPS_STALE_DAYS} days overdue. Escalate if rising.`, compute: (d) => d.operations.filter(opsAtRisk).length },
+  { id: 'ops_stale_jobs', label: `Stale jobs (${OPS_STALE_DAYS}+ days overdue)`, dept: 'operations', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
+    help: `Open jobs more than ${OPS_STALE_DAYS} days past their committed date — close them in Zoho or set a new date. Not counted as delayed.`, compute: (d) => d.operations.filter(opsStale).length },
   { id: 'ops_wip_value', label: 'Work-in-progress value', dept: 'operations', unit: 'currency', kind: 'stock', better: 'higher', agg: 'avg',
     help: 'Job value of all open jobs.', compute: (d) => sum(d.operations.filter(opsActive), 'jobValue') },
   { id: 'ops_gross_contribution', label: 'Gross contribution', dept: 'operations', unit: 'currency', kind: 'flow', better: 'higher', agg: 'sum',
@@ -226,7 +231,7 @@ export const EXECUTIVE_METRICS = [
 export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
   marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_followers', 'mkt_latest_traffic', 'mkt_seo_top10', 'mkt_watch'],
   hr: ['hr_headcount', 'hr_on_leave_today', 'hr_wfh_today', 'hr_leaves_month', 'hr_low_leave', 'hr_new_hires'],
-  operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_active_jobs', 'ops_delayed_jobs'],
+  operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_delayed_jobs', 'ops_stale_jobs'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
@@ -250,6 +255,7 @@ export const KPI_LINKS: Record<string, string> = {
   ops_tasks_overdue_30: '/d/operations/tasks?kind=overdue30',
   ops_active_jobs: '/d/operations',
   ops_delayed_jobs: '/d/operations?status=Delayed',
+  ops_stale_jobs: '/d/operations?status=Stale',
 };
 
 /** Three key KPIs per department (Department Summary). */

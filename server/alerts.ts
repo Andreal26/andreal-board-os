@@ -1,7 +1,7 @@
 import { query } from '@/db/client';
 import { loadAll } from '@/server/records';
 import { DEPARTMENTS } from '@/config/departments';
-import { opsActive, salesOpen, hrActive, rndActive, mktLatest } from '@/config/metrics';
+import { opsActive, opsStale, salesOpen, hrActive, rndActive, mktLatest } from '@/config/metrics';
 import { daysFromToday, escapeHtml, fmtLakh, n0 } from '@/lib/utils';
 import type { Alert, DeptKey, RecordData } from '@/types';
 import { boardEmails, emailShell, sendMail, appUrl } from '@/server/mailer';
@@ -18,11 +18,11 @@ type Rule = (r: RecordData) => Omit<Alert, 'dept' | 'company' | 'recordId' | 'ti
 /** Alert rules per department. Each returns an alert for a row, or null. */
 export const RULES: Record<DeptKey, Rule[]> = {
   operations: [
-    (r) => opsActive(r) && r.deliveryStatus === 'Delayed'
+    (r) => opsActive(r) && !opsStale(r) && r.deliveryStatus === 'Delayed'
       ? { rule: 'ops_delayed', severity: n0(r.delayDays) > 7 ? 'high' : 'medium', message: `Delayed ${n0(r.delayDays)} day(s)${r.delayReason ? ` — ${r.delayReason}` : ''}`, owner: r.owner } : null,
     (r) => opsActive(r) && r.deliveryStatus === 'At Risk'
       ? { rule: 'ops_at_risk', severity: 'medium', message: `At risk — committed ${r.committedDate ?? 'no date'}`, owner: r.owner } : null,
-    (r) => { const o = opsActive(r) ? overdueBy(r.actionDueDate) : null;
+    (r) => { const o = opsActive(r) && !opsStale(r) ? overdueBy(r.actionDueDate) : null;
       return o ? { rule: 'ops_action_overdue', severity: 'low', message: `Next action overdue by ${o} day(s): ${r.nextAction ?? '—'}`, owner: r.actionOwner } : null; },
     (r) => !opsActive(r) && (r.billingStatus ?? 'Not Billed') === 'Not Billed' && n0(r.jobValue) > 0
       ? { rule: 'ops_unbilled', severity: 'high', message: `Delivered but not billed — ₹${fmtLakh(n0(r.jobValue))}`, owner: r.owner } : null,
@@ -109,16 +109,44 @@ export async function evaluateAlerts(): Promise<Alert[]> {
   return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
 }
 
-function alertTable(alerts: Alert[]) {
-  const color = { high: '#ff4e42', medium: '#f2a93b', low: '#8a929c' };
-  const rows = alerts.slice(0, 60).map((a) => `<tr>
-    <td style="padding:6px 8px;border-bottom:1px solid #262c34"><span style="color:${color[a.severity]};font-weight:600;text-transform:uppercase;font-size:11px">${a.severity}</span></td>
-    <td style="padding:6px 8px;border-bottom:1px solid #262c34;font-size:13px">${DEPARTMENTS[a.dept].short} · ${a.company}</td>
-    <td style="padding:6px 8px;border-bottom:1px solid #262c34;font-size:13px"><a style="color:#fff" href="${appUrl()}/d/${a.dept}/${a.recordId}">${escapeHtml(a.title)}</a><br><span style="color:#aab1ba">${escapeHtml(a.message)}</span></td>
-    <td style="padding:6px 8px;border-bottom:1px solid #262c34;font-size:12px;color:#aab1ba">${escapeHtml(a.owner ?? '')}</td></tr>`).join('');
-  const more = alerts.length > 60 ? `<p style="color:#aab1ba;font-size:12px">…and ${alerts.length - 60} more in the app.</p>` : '';
-  return `<table style="width:100%;border-collapse:collapse;background:#161a1f;border-radius:8px">${rows}</table>${more}`;
+const RULE_LABEL: Record<string, string> = {
+  ops_delayed: 'Jobs delayed (up to 90 days)', ops_at_risk: 'Jobs at risk', ops_action_overdue: 'Job next-actions overdue', ops_escalation: 'Job escalations', ops_unbilled: 'Delivered but not billed',
+  sales_no_followup: 'Open deals with no next follow-up date', sales_followup_overdue: 'Deal follow-ups overdue', sales_gone_quiet: 'Deals gone quiet', sales_escalation: 'Sales escalations',
+  cash_90_plus: 'Receivables older than 90 days', cash_due_overdue: 'Payments past due', cash_gap_7: 'Cash gap in the next 7 days', cash_ceo_decision: 'Cash items waiting for CEO',
+  mkt_below_benchmark: 'Brands below engagement benchmark', mkt_engagement_drop: 'Brands with engagement drop 30%+', mkt_follower_drop: 'Brands losing followers', mkt_seo_drop: 'Brands with SEO keyword drops',
+  mkt_high_cpl: 'Campaigns with high CPL', mkt_over_budget: 'Campaigns over budget', mkt_spend_no_leads: 'Spend with no leads', mkt_review_overdue: 'Campaign reviews overdue',
+  hr_no_leave_balance: 'Staff with no leave balance left', hr_extra_leave: 'Staff on extra leave', hr_late: 'Frequent late marks', hr_low_util: 'Low utilisation', hr_attrition: 'Attrition risk', hr_review_overdue: 'People reviews overdue',
+  rnd_blocked: 'R&D blocked', rnd_decision: 'R&D decisions pending', rnd_late: 'R&D late',
+};
+const SEV_COLOR = { high: '#ff4e42', medium: '#f2a93b', low: '#8a929c' };
+const TD = 'padding:6px 8px;border-bottom:1px solid #262c34;font-size:13px';
+
+/** Summary: one line per rule with its count, worst first. */
+function alertSummary(alerts: Alert[]) {
+  const groups = new Map<string, { a: Alert; n: number }>();
+  for (const a of alerts) { const g = groups.get(a.rule); if (g) g.n++; else groups.set(a.rule, { a, n: 1 }); }
+  const rank = { high: 0, medium: 1, low: 2 };
+  const rows = [...groups.values()].sort((x, y) => rank[x.a.severity] - rank[y.a.severity] || y.n - x.n).map(({ a, n }) => `<tr>
+    <td style="${TD}"><span style="color:${SEV_COLOR[a.severity]};font-weight:600;text-transform:uppercase;font-size:11px">${a.severity}</span></td>
+    <td style="${TD}">${DEPARTMENTS[a.dept].short}</td>
+    <td style="${TD}"><a style="color:#fff" href="${appUrl()}/alerts">${escapeHtml(RULE_LABEL[a.rule] ?? a.rule.replace(/_/g, ' '))}</a></td>
+    <td style="${TD};text-align:right;font-weight:700;color:#fff">${n}</td></tr>`).join('');
+  return `<h2 style="font-size:14px;color:#3fd6c8;margin:0 0 6px">Summary</h2><table style="width:100%;border-collapse:collapse;background:#161a1f;border-radius:8px">${rows}</table>`;
 }
+
+function alertTable(alerts: Alert[], limit = 25) {
+  const top = alerts.filter((a) => a.severity !== 'low').slice(0, limit);
+  if (!top.length) return '';
+  const rows = top.map((a) => `<tr>
+    <td style="${TD}"><span style="color:${SEV_COLOR[a.severity]};font-weight:600;text-transform:uppercase;font-size:11px">${a.severity}</span></td>
+    <td style="${TD}">${DEPARTMENTS[a.dept].short} · ${a.company}</td>
+    <td style="${TD}"><a style="color:#fff" href="${appUrl()}/d/${a.dept}/${a.recordId}">${escapeHtml(a.title)}</a><br><span style="color:#aab1ba">${escapeHtml(a.message)}</span></td>
+    <td style="${TD};font-size:12px;color:#aab1ba">${escapeHtml(a.owner ?? '')}</td></tr>`).join('');
+  const rest = alerts.length - top.length;
+  const more = rest > 0 ? `<p style="color:#aab1ba;font-size:12px">${rest} more (incl. low priority) — <a style="color:#3fd6c8" href="${appUrl()}/alerts">see all in Board OS</a>.</p>` : '';
+  return `<h2 style="font-size:14px;color:#3fd6c8;margin:18px 0 6px">Top items to act on</h2><table style="width:100%;border-collapse:collapse;background:#161a1f;border-radius:8px">${rows}</table>${more}`;
+}
+const digestBody = (alerts: Alert[]) => alertSummary(alerts) + alertTable(alerts);
 
 
 /** Evaluate, log and email the daily digest (board gets everything, owners get their departments). */
@@ -134,13 +162,13 @@ export async function runAlerts(opts: { email?: boolean } = {}) {
   if (opts.email !== false && alerts.length) {
     const high = alerts.filter((a) => a.severity === 'high').length;
     const subject = `Board OS daily digest — ${alerts.length} alerts (${high} high)`;
-    const r = await sendMail(boardEmails(), subject, emailShell('Daily control digest', alertTable(alerts)));
+    const r = await sendMail(boardEmails(), subject, emailShell('Daily control digest', digestBody(alerts)));
     results.push(`board: ${r.info}`);
     const owners = await query<{ email: string; departments: DeptKey[] }>(`SELECT email, departments FROM users WHERE active AND role = 'owner'`);
     for (const o of owners) {
       const mine = alerts.filter((a) => (o.departments ?? []).includes(a.dept));
       if (!mine.length) continue;
-      const res = await sendMail([o.email], `Your department alerts — ${mine.length} open`, emailShell('Your department alerts', alertTable(mine)));
+      const res = await sendMail([o.email], `Your department alerts — ${mine.length} open`, emailShell('Your department alerts', digestBody(mine)));
       results.push(`${o.email}: ${res.info}`);
     }
   }
