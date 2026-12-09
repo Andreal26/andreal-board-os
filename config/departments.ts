@@ -189,7 +189,7 @@ const marketing = (() => {
     b.num('reach', 'Reach', { col: true }),
     b.num('impressions', 'Impressions'),
     b.num('engagements', 'Engagements (likes + shares + comments)', { col: true }),
-    b.pct('engagementRate', 'Engagement Rate', { col: true, help: 'Engagement ÷ reach (÷ impressions when reach is blank).', compute: (r) => ratio(r.engagements, num(r.reach) ? r.reach : r.impressions) }),
+    b.pct('engagementRate', 'Engagement Rate', { col: true, help: 'Engagement ÷ reach (÷ impressions when reach is blank).', compute: (r) => (num(r.sheetEngagementRate) !== null ? num(r.sheetEngagementRate) : ratio(r.engagements, num(r.reach) ? r.reach : r.impressions)) }),
     b.num('clicks', 'Clicks'),
     b.pct('ctr', 'CTR', { compute: (r) => ratio(r.clicks, r.impressions) }),
     b.num('lpVisits', 'Landing Page Visits'),

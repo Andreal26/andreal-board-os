@@ -42,7 +42,7 @@ export const RULES: Record<DeptKey, Rule[]> = {
   marketing: [
     (r) => mktLatest(r) && Number(r.engagementChangePct) <= -30
       ? { rule: 'mkt_engagement_drop', severity: 'medium', message: `${r.month}: engagement down ${Math.abs(Number(r.engagementChangePct))}% vs previous month`, owner: r.actionOwner } : null,
-    (r) => { const rate = Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
+    (r) => { const rate = r.sheetEngagementRate !== undefined ? Number(r.sheetEngagementRate) : Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
       return mktLatest(r) && rate !== null && r.engagementBenchmark !== undefined && rate < Number(r.engagementBenchmark)
         ? { rule: 'mkt_below_benchmark', severity: 'low', message: `${r.month}: engagement rate ${rate.toFixed(1)}% below the ${r.engagementBenchmark}% benchmark`, owner: r.actionOwner } : null; },
     (r) => mktLatest(r) && (Number(r.followerGrowthFb) < 0 || Number(r.followerGrowthIg) < 0)

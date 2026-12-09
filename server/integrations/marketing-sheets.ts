@@ -62,6 +62,7 @@ const ROWS: [RegExp, string][] = [
   [/^reach/i, 'reach'],
   [/^impressions/i, 'impressions'],
   [/^engagement\s*\(total/i, 'engagements'],
+  [/^engagement rate/i, 'sheetEngagementRate'],
   [/^[—–-]?\s*likes/i, 'likes'],
   [/^[—–-]?\s*shares/i, 'shares'],
   [/^[—–-]?\s*comments/i, 'comments'],

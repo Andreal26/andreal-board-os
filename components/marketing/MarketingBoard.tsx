@@ -26,7 +26,8 @@ const activeMonths = (d: MktDashboard) => {
 };
 const followers = (m?: Metrics) => (m && (m.followersFb !== undefined || m.followersIg !== undefined) ? (m.followersFb ?? 0) + (m.followersIg ?? 0) : undefined);
 const growth = (m?: Metrics) => (m && (m.followerGrowthFb !== undefined || m.followerGrowthIg !== undefined) ? (m.followerGrowthFb ?? 0) + (m.followerGrowthIg ?? 0) : undefined);
-const engRate = (m?: Metrics) => (m?.engagements !== undefined && (m.reach || m.impressions) ? (m.engagements / (m.reach || m.impressions)) * 100 : undefined);
+/** The sheet's own Engagement rate row wins; otherwise Engagement ÷ Reach. */
+const engRate = (m?: Metrics) => (m?.sheetEngagementRate !== undefined ? m.sheetEngagementRate : m?.engagements !== undefined && (m.reach || m.impressions) ? (m.engagements / (m.reach || m.impressions)) * 100 : undefined);
 
 interface Card { label: string; value?: number; prev?: number; unit?: '₹' | '%' | 'x'; better?: 'higher' | 'lower'; note?: string; tone?: 'good' | 'bad' }
 

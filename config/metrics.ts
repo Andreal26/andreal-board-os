@@ -24,7 +24,7 @@ export const salesOpen = (r: RecordData) => (r.dealStatus ?? 'Open') === 'Open';
 export const mktLatest = (r: RecordData) => r.isLatestMonth === 'Yes';
 /** Latest-month marketing warning signs (also used by alerts). */
 export const mktFlag = (r: RecordData) => {
-  const rate = Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
+  const rate = r.sheetEngagementRate !== undefined ? Number(r.sheetEngagementRate) : Number(r.reach) ? (Number(r.engagements) / Number(r.reach)) * 100 : null;
   return (Number(r.engagementChangePct) <= -30) || (rate !== null && r.engagementBenchmark !== undefined && rate < Number(r.engagementBenchmark))
     || Number(r.followerGrowthFb) < 0 || Number(r.followerGrowthIg) < 0 || Number(r.seoDropped) > 0 || Number(r.seoLostTop10) > 0;
 };
