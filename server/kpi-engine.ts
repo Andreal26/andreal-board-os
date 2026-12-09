@@ -79,18 +79,36 @@ export function deptHealth(dept: DeptKey, d: Data, k: KpiValues, t: KpiValues): 
     }
     case 'marketing': {
       const leads = k.mkt_leads ?? 0, mql = k.mkt_mql ?? 0, cpl = k.mkt_cpl;
+      const spend = k.mkt_spend ?? 0;
+      if (!leads && !spend) {
+        // No paid data yet → judge on the client dashboards (organic + SEO warning signs).
+        const watch = k.mkt_watch;
+        if (watch === null || watch === undefined) return { rag: 'No data', reason: 'No client dashboard data' };
+        if (!watch) return { rag: 'Green', reason: 'All brands on track' };
+        return { rag: 'Amber', reason: `${watch} brand${watch > 1 ? 's' : ''} need attention` };
+      }
       const maxCpl = t.mkt_cpl ?? R.marketing.maxCpl;
-      if (!leads) return { rag: 'Red', reason: 'No leads in period' };
+      if (!leads) return { rag: 'Red', reason: 'Spend but no leads in period' };
       if (!mql) return { rag: 'Amber', reason: 'Leads but no MQLs' };
-      if (cpl !== null && cpl > maxCpl) return { rag: 'Amber', reason: `CPL ₹${cpl} above ₹${maxCpl}` };
+      if (cpl !== null && cpl !== undefined && cpl > maxCpl) return { rag: 'Amber', reason: `CPL ₹${cpl} above ₹${maxCpl}` };
       return { rag: 'Green', reason: 'Funnel moving within CPL' };
     }
     case 'hr': {
       const u = k.hr_utilization;
-      if (u === null) return { rag: 'No data', reason: 'Utilisation not entered' };
+      const risk = k.hr_attrition_risk ?? 0;
+      if (u === null || u === undefined) {
+        // No billable-hours data (the HR sheets don't track it) → judge on attendance from the attendance sheet.
+        const a = k.hr_attendance;
+        if (a === null || a === undefined) return { rag: 'No data', reason: 'No utilisation or attendance data' };
+        const extra = k.hr_low_leave ?? 0;
+        if (a < R.hr.redAttendance) return { rag: 'Red', reason: `Attendance ${a}% this month` };
+        if (a < R.hr.amberAttendance) return { rag: 'Amber', reason: `Attendance ${a}% this month` };
+        if (risk > 0) return { rag: 'Amber', reason: `${risk} high attrition risk` };
+        return { rag: 'Green', reason: `Attendance ${a}%${extra ? ` · ${extra} with no leave left` : ''}` };
+      }
       if (u < R.hr.redUtil) return { rag: 'Red', reason: `Utilisation ${u}%` };
       if (u < R.hr.amberUtil) return { rag: 'Amber', reason: `Utilisation ${u}%` };
-      if ((k.hr_attrition_risk ?? 0) > 0) return { rag: 'Amber', reason: `${k.hr_attrition_risk} high attrition risk` };
+      if (risk > 0) return { rag: 'Amber', reason: `${risk} high attrition risk` };
       return { rag: 'Green', reason: `Utilisation ${u}%` };
     }
     case 'cashflow': {
@@ -121,7 +139,9 @@ export function ceoQuestions(k: KpiValues, t: KpiValues, health: Record<DeptKey,
     { q: 'Are we creating enough revenue and pipeline?', status: worst(cmp('sales_weighted_pipeline'), cmp('sales_won_value'), health.sales.rag === 'Red' ? 'bad' : 'none') },
     { q: 'Are we collecting enough cash against expenses?', status: worst(cmp('cash_collections'), s(k.cash_net === null ? null : (k.cash_net ?? 0) >= 0), (k.cash_receivables_90 ?? 0) > 0 ? 'watch' : 'none') },
     { q: 'Are projects / jobs moving on time with acceptable contribution?', status: worst(s((k.ops_delayed_jobs ?? 0) === 0), cmp('ops_contribution_pct')) },
-    { q: 'Are people being utilised productively?', status: vsTarget(METRIC_BY_ID.hr_utilization, k.hr_utilization, t.hr_utilization ?? 75).status },
+    { q: 'Are people being utilised productively?', status: k.hr_utilization !== null && k.hr_utilization !== undefined
+      ? vsTarget(METRIC_BY_ID.hr_utilization, k.hr_utilization, t.hr_utilization ?? 75).status
+      : vsTarget(METRIC_BY_ID.hr_attendance, k.hr_attendance, t.hr_attendance ?? 90).status },
     { q: 'Which risks need CEO / Board intervention now?', status: reds.length ? ('bad' as Status) : ('good' as Status), detail: reds.length ? `Red: ${reds.join(', ')}` : 'No department in Red' },
   ];
 }
