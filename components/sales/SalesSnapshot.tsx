@@ -27,12 +27,12 @@ const TH = 'px-2 py-2 text-right text-[11px] font-medium uppercase tracking-wide
 const TD = 'px-2 py-1.5 text-right align-top';
 
 function Effort({ s }: { s: Snap }) {
+  /** Team total; a team target and % only when everyone listed has a target (else the % would mislead). */
   const total = (kind: 'calls' | 'meetings', k: PeriodKey): Cell => {
     const actual = s.effort.reduce((a, r) => a + r[kind][k].actual, 0);
-    const withT = s.effort.filter((r) => r[kind][k].target !== null);
-    const target = withT.length ? withT.reduce((a, r) => a + (r[kind][k].target ?? 0), 0) : null;
-    const achieved = withT.reduce((a, r) => a + r[kind][k].actual, 0);
-    return { actual, target, pct: target ? Math.round((achieved / target) * 1000) / 10 : null };
+    const all = s.effort.every((r) => r[kind][k].target !== null);
+    const target = all ? s.effort.reduce((a, r) => a + (r[kind][k].target ?? 0), 0) : null;
+    return { actual, target, pct: target ? Math.round((actual / target) * 1000) / 10 : null };
   };
   return (
     <section className="card card-pad">
