@@ -1,0 +1,209 @@
+'use client';
+import { useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import type { SalesSnapshot as Snap, Cell, PeriodKey, SalesTargets, CompanyBlock } from '@/server/sales-snapshot';
+
+const COLS: { key: PeriodKey; label: string }[] = [
+  { key: 'yday', label: 'Last day' }, { key: 'wtd', label: 'WTD' }, { key: 'mtd', label: 'MTD' }, { key: 'ytd', label: 'YTD' },
+];
+const inr = (v: number) => v.toLocaleString('en-IN', { maximumFractionDigits: 0 });
+const money = (v: number) => (v >= 1e7 ? `₹${(v / 1e7).toLocaleString('en-IN', { maximumFractionDigits: 2 })} Cr` : v >= 1e5 ? `₹${(v / 1e5).toLocaleString('en-IN', { maximumFractionDigits: 1 })} L` : `₹${inr(v)}`);
+const shortDate = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** Red below 80%, yellow 80–99%, green at 100%+ */
+const tone = (pct: number | null) => (pct === null ? 'text-gray-100' : pct >= 100 ? 'text-rag-green' : pct >= 80 ? 'text-rag-amber' : 'text-rag-red');
+const dot = (pct: number | null) => (pct === null ? '' : pct >= 100 ? 'bg-rag-green' : pct >= 80 ? 'bg-rag-amber' : 'bg-rag-red');
+
+function Num({ c }: { c: Cell }) {
+  return (
+    <div className="leading-tight">
+      <span className={`font-semibold tabular-nums ${tone(c.pct)}`}>{inr(c.actual)}</span>
+      {c.target !== null && <span className="text-[11px] text-gray-400"> / {inr(Math.round(c.target))}</span>}
+      {c.pct !== null && <div className={`text-[11px] tabular-nums ${tone(c.pct)}`}>{c.pct}%</div>}
+    </div>
+  );
+}
+
+const TH = 'px-2 py-2 text-right text-[11px] font-medium uppercase tracking-wide text-gray-400';
+const TD = 'px-2 py-1.5 text-right align-top';
+
+function Effort({ s }: { s: Snap }) {
+  const total = (kind: 'calls' | 'meetings', k: PeriodKey): Cell => {
+    const actual = s.effort.reduce((a, r) => a + r[kind][k].actual, 0);
+    const withT = s.effort.filter((r) => r[kind][k].target !== null);
+    const target = withT.length ? withT.reduce((a, r) => a + (r[kind][k].target ?? 0), 0) : null;
+    const achieved = withT.reduce((a, r) => a + r[kind][k].actual, 0);
+    return { actual, target, pct: target ? Math.round((achieved / target) * 1000) / 10 : null };
+  };
+  return (
+    <section className="card card-pad">
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">1 · Effort — calls and meetings vs target</h2>
+        <span className="text-[11px] text-gray-400">Running totals to {shortDate(s.ranges.yday.to)} · WTD from {shortDate(s.ranges.wtd.from)} · YTD from {shortDate(s.ranges.ytd.from)} · Mon–Sat</span>
+      </div>
+      {s.effort.length === 0 ? <p className="text-sm text-gray-400">No calls or meetings synced yet — run Sync integrations in Settings.</p> : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-ink-700">
+                <th className={`${TH} text-left`} rowSpan={2}>Person</th>
+                <th className={`${TH} border-l border-ink-700 text-center`} colSpan={4}>Calls</th>
+                <th className={`${TH} border-l border-ink-700 text-center`} colSpan={4}>Meetings</th>
+              </tr>
+              <tr className="border-b border-ink-700">
+                {COLS.map((c) => <th key={`c${c.key}`} className={`${TH} ${c.key === 'yday' ? 'border-l border-ink-700' : ''}`}>{c.label}</th>)}
+                {COLS.map((c) => <th key={`m${c.key}`} className={`${TH} ${c.key === 'yday' ? 'border-l border-ink-700' : ''}`}>{c.label}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {s.effort.map((r) => (
+                <tr key={r.person} className="border-b border-ink-800">
+                  <td className="px-2 py-1.5 text-left text-gray-100">
+                    {r.person}
+                    <div className="text-[11px] text-gray-400">{r.targets.calls || r.targets.meetings ? `Target ${r.targets.calls ?? 0} calls · ${r.targets.meetings ?? 0} meetings / day` : 'No target set'}</div>
+                  </td>
+                  {COLS.map((c) => <td key={`c${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.calls[c.key]} /></td>)}
+                  {COLS.map((c) => <td key={`m${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.meetings[c.key]} /></td>)}
+                </tr>
+              ))}
+              <tr className="bg-white/[0.03]">
+                <td className="px-2 py-1.5 text-left font-semibold text-white">Team</td>
+                {COLS.map((c) => <td key={`c${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={total('calls', c.key)} /></td>)}
+                {COLS.map((c) => <td key={`m${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={total('meetings', c.key)} /></td>)}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-gray-400">Last working day = {shortDate(s.ranges.yday.from)}. Meetings marked Failed in Zoho are not counted. Colours: green 100%+, yellow 80–99%, red below 80%.</p>
+    </section>
+  );
+}
+
+function CompanyCard({ b }: { b: CompanyBlock }) {
+  const rows: { label: string; sub?: boolean; cells: (k: PeriodKey) => ReactNode }[] = [
+    { label: 'RFQs added', cells: (k) => <Num c={b.rfqAdded[k]} /> },
+    { label: 'RFQs closed (won)', cells: (k) => <Num c={b.won[k]} /> },
+    { label: 'Won value', cells: (k) => <span className="tabular-nums text-gray-100">{b.wonValue[k] ? money(b.wonValue[k]) : '—'}</span> },
+    { label: 'Lost', cells: (k) => <span className="tabular-nums text-gray-300">{b.lost[k]}</span> },
+    { label: 'Existing clients — added / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.existing.added[k]} / {b.existing.won[k]}</span> },
+    { label: 'Outbound — added / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.outbound.added[k]} / {b.outbound.won[k]}</span> },
+    { label: 'Inbound — leads in / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.inbound.added[k]} / {b.inbound.won[k]}</span> },
+  ];
+  const p = b.pipeline;
+  const w = p.pct === null ? 0 : Math.min(100, p.pct);
+  return (
+    <section className="card card-pad space-y-3">
+      <h3 className="font-display text-lg font-extrabold text-white">{b.company}</h3>
+      <div>
+        <div className="flex items-baseline justify-between text-sm">
+          <span className="text-gray-300">Weighted pipeline</span>
+          <span className={`font-semibold tabular-nums ${tone(p.pct)}`}>{money(p.weighted)}{p.target ? <span className="text-gray-400"> of {money(p.target)} · {p.pct}%</span> : ''}</span>
+        </div>
+        {p.target ? <div className="mt-1 h-2 overflow-hidden rounded-full bg-ink-800"><div className={`h-full rounded-full ${dot(p.pct)}`} style={{ width: `${w}%` }} /></div> : null}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-ink-700"><th className={`${TH} text-left`}>Results</th>{COLS.map((c) => <th key={c.key} className={TH}>{c.label}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label} className="border-b border-ink-800 last:border-0">
+                <td className="px-2 py-1.5 text-left text-gray-200">{r.label}</td>
+                {COLS.map((c) => <td key={c.key} className={TD}>{r.cells(c.key)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap gap-1.5 text-xs">
+        {[
+          ['Open deals', b.status.open, ''], ['Hot', b.status.hot, 'text-rag-red'], ['Warm', b.status.warm, 'text-rag-amber'], ['Cold', b.status.cold, 'text-sky-300'],
+          ['Quiet 14+ days', b.status.quiet, b.status.quiet ? 'text-rag-amber' : ''], ['Won this month', b.status.wonMtd, 'text-rag-green'], ['Lost this month', b.status.lostMtd, ''],
+        ].map(([l, v, c]) => (
+          <span key={String(l)} className="rounded-full border border-ink-700 px-2.5 py-1 text-gray-300">{l} <b className={`tabular-nums ${c || 'text-white'}`}>{v}</b></span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TargetsForm({ s, onClose }: { s: Snap; onClose: () => void }) {
+  const router = useRouter();
+  const [t, setT] = useState<SalesTargets>(() => {
+    const effort = { ...s.targets.effort };
+    for (const r of s.effort) if (!effort[r.person]) effort[r.person] = {};
+    return { ...s.targets, effort };
+  });
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
+  const setEffort = (p: string, k: 'calls' | 'meetings', v: string) => setT((x) => ({ ...x, effort: { ...x.effort, [p]: { ...x.effort[p], [k]: v === '' ? undefined : Number(v) } } }));
+  const setCo = (field: 'rfqPerMonth' | 'wonPerMonth' | 'pipeline', c: string, v: string) => setT((x) => ({ ...x, [field]: { ...x[field], [c]: v === '' ? null : Number(v) } }));
+  const save = async () => {
+    setSaving(true); setErr('');
+    const res = await fetch('/api/sales/targets', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(t) });
+    setSaving(false);
+    if (!res.ok) { setErr((await res.json().catch(() => ({})))?.error ?? 'Could not save'); return; }
+    onClose(); router.refresh();
+  };
+  const inp = 'w-24 rounded-md border border-ink-700 bg-ink-900 px-2 py-1 text-right text-sm text-white focus:border-teal-400 focus:outline-none';
+  return (
+    <section className="card card-pad space-y-4">
+      <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">Set targets</h2>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div>
+          <div className="mb-1 text-xs text-gray-400">Effort per person, per working day</div>
+          <table className="text-sm">
+            <thead><tr><th className="pr-3 text-left text-[11px] text-gray-400">Person</th><th className="px-1 text-[11px] text-gray-400">Calls</th><th className="px-1 text-[11px] text-gray-400">Meetings</th></tr></thead>
+            <tbody>
+              {Object.keys(t.effort).map((p) => (
+                <tr key={p}>
+                  <td className="py-1 pr-3 text-gray-200">{p}</td>
+                  <td className="px-1"><label className="sr-only" htmlFor={`c-${p}`}>Calls per day for {p}</label><input id={`c-${p}`} type="number" min={0} className={inp} value={t.effort[p].calls ?? ''} onChange={(e) => setEffort(p, 'calls', e.target.value)} /></td>
+                  <td className="px-1"><label className="sr-only" htmlFor={`m-${p}`}>Meetings per day for {p}</label><input id={`m-${p}`} type="number" min={0} step="0.5" className={inp} value={t.effort[p].meetings ?? ''} onChange={(e) => setEffort(p, 'meetings', e.target.value)} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div>
+          <div className="mb-1 text-xs text-gray-400">Per company</div>
+          <table className="text-sm">
+            <thead><tr><th className="pr-3 text-left text-[11px] text-gray-400" /><th className="px-1 text-[11px] text-gray-400">Andreal</th><th className="px-1 text-[11px] text-gray-400">Anderson</th></tr></thead>
+            <tbody>
+              {([['rfqPerMonth', 'RFQs per month'], ['wonPerMonth', 'Closures per month'], ['pipeline', 'Weighted pipeline (₹)']] as const).map(([f, l]) => (
+                <tr key={f}>
+                  <td className="py-1 pr-3 text-gray-200">{l}</td>
+                  {['Andreal', 'Anderson'].map((c) => (
+                    <td key={c} className="px-1"><label className="sr-only" htmlFor={`${f}-${c}`}>{l} for {c}</label><input id={`${f}-${c}`} type="number" min={0} className={`${inp} ${f === 'pipeline' ? 'w-32' : ''}`} value={t[f][c] ?? ''} onChange={(e) => setCo(f, c, e.target.value)} /></td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {err && <p className="text-sm text-rag-red">{err}</p>}
+      <div className="flex gap-2">
+        <button onClick={save} disabled={saving} className="rounded-md bg-teal-400 px-4 py-2 text-sm font-semibold text-ink-950 disabled:opacity-50">{saving ? 'Saving…' : 'Save targets'}</button>
+        <button onClick={onClose} className="rounded-md border border-ink-700 px-4 py-2 text-sm text-gray-300">Cancel</button>
+      </div>
+    </section>
+  );
+}
+
+export default function SalesSnapshot({ snapshot, canEditTargets }: { snapshot: Snap; canEditTargets: boolean }) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <div className="space-y-4">
+      {canEditTargets && !editing && (
+        <div className="flex justify-end"><button onClick={() => setEditing(true)} className="rounded-md border border-ink-700 px-3 py-1.5 text-xs text-gray-300 hover:border-teal-400">Set targets</button></div>
+      )}
+      {editing && <TargetsForm s={snapshot} onClose={() => setEditing(false)} />}
+      <Effort s={snapshot} />
+      <div className="kicker">2 · Results, existing clients, outbound / inbound — by company</div>
+      <div className="grid gap-4 xl:grid-cols-2">
+        {snapshot.companies.map((b) => <CompanyCard key={b.company} b={b} />)}
+      </div>
+      <p className="text-[11px] text-gray-400">RFQ = a deal in Zoho CRM. Existing = deal type Existing Business. Outbound = Cold Call, Cold Email, LinkedIn, Freelance Platform. Inbound = Inbound, Advertisement, Online Store, Window Visit, referrals. Updated with the daily 06:00 sync.</p>
+    </div>
+  );
+}

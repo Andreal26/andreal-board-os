@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { requireUser, scopeCompany, canViewDept, canEditDept } from '@/server/auth';
+import { requireUser, scopeCompany, canViewDept, canEditDept, canManageTargets } from '@/server/auth';
 import { DEPARTMENTS, isDeptKey } from '@/config/departments';
 import { listRecords } from '@/server/records';
 import FilterBar from '@/components/layout/FilterBar';
@@ -9,6 +9,8 @@ import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
 import { getBoard } from '@/server/board';
 import MarketingBoard from '@/components/marketing/MarketingBoard';
+import SalesSnapshot from '@/components/sales/SalesSnapshot';
+import { salesSnapshot } from '@/server/sales-snapshot';
 import { getMarketingDashboards } from '@/server/integrations/marketing-sheets';
 
 type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string }> };
@@ -21,6 +23,22 @@ export default async function DeptPage({ params, searchParams }: Props) {
   const sp = await searchParams;
   const company = scopeCompany(user, sp.company);
   const cfg = DEPARTMENTS[dept];
+  if (dept === 'sales' && sp.view !== 'records' && !sp.where && !sp.status) {
+    const snap = await salesSnapshot();
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="kicker">Department data</div>
+            <h1 className="h-display mt-1 text-3xl">Sales — snapshot</h1>
+            <p className="mt-1 text-sm text-gray-400">Effort and results from Zoho CRM, WTD / MTD / YTD against target.</p>
+          </div>
+          <a href="/d/sales?view=records" className="text-xs text-gray-400 hover:text-teal-300">Deal list →</a>
+        </div>
+        <SalesSnapshot snapshot={snap} canEditTargets={canManageTargets(user)} />
+      </div>
+    );
+  }
   if (dept === 'marketing' && sp.view !== 'records' && !sp.where && company !== 'Anderson') {
     const dashboards = await getMarketingDashboards();
     return (

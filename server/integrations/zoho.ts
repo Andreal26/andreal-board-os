@@ -3,6 +3,7 @@ import { upsertExternal } from '@/server/records';
 import { parseDate } from '@/lib/validation';
 import { fetchJson } from '@/server/integrations/shared';
 import { zohoAccessToken, zohoConnection } from '@/server/integrations/zoho-oauth';
+import { syncCrmActivity } from '@/server/integrations/zoho-activity';
 
 /**
  * Zoho CRM → Sales tab (full refresh of all Deals on every run; existing rows are updated in place).
@@ -40,6 +41,12 @@ export function mapDeal(d: any) {
   const companyRaw = String(name(d[F.company]) || '').toLowerCase();
   const company = companyRaw.includes('anderson') ? 'Anderson' : 'Andreal';
   const close = parseDate(d.Closing_Date);
+  // Sir's Sales view: Existing clients / Outbound (we went to them) / Inbound (they came to us)
+  const typeRaw = String(d.Type ?? '');
+  const srcRaw = String(name(d.Lead_Source) || '').toLowerCase();
+  const salesChannel = /existing/i.test(typeRaw) || srcRaw === 'existing' ? 'Existing'
+    : /^(cold call|cold email|linkedin|freelance platform)$/.test(srcRaw) ? 'Outbound'
+    : srcRaw && srcRaw !== '-none-' ? 'Inbound' : /new/i.test(typeRaw) ? 'Outbound' : undefined;
   const created = parseDate(d.Created_Time);
   return {
     company,
@@ -48,6 +55,10 @@ export function mapDeal(d: any) {
     prospectName: name(d.Account_Name) || d.Deal_Name || 'Unknown',
     contactPerson: name(d.Contact_Name) || undefined,
     leadSource: mapSource(d.Lead_Source),
+    lastContactDate: parseDate(String(d.Last_Activity_Time ?? '').slice(0, 10)) ?? undefined,
+    dealType: /existing/i.test(typeRaw) ? 'Existing Business' : /new/i.test(typeRaw) ? 'New Business' : undefined,
+    salesChannel,
+    zohoLeadSource: name(d.Lead_Source) || undefined,
     salesOwner: name(d[F.prospector]) || name(d.Owner) || undefined,
     product: Array.isArray(d[F.product]) ? d[F.product].join(', ') : name(d[F.product]) || d.Deal_Name || undefined,
     leadQuality: quality,
@@ -87,7 +98,7 @@ async function adoptImportedDeals() {
   );
 }
 
-const DEAL_FIELDS = 'Deal_Name,Account_Name,Amount,Stage,Closing_Date,Lead_Source,Owner,Contact_Name,Created_Time,Probability,Deal_Status,Product,Prospector,WORK_DONE_FOR,WORK_STATUS,Reason_For_Loss__s,Modified_Time';
+const DEAL_FIELDS = 'Deal_Name,Account_Name,Amount,Stage,Closing_Date,Lead_Source,Type,Last_Activity_Time,Owner,Contact_Name,Created_Time,Probability,Deal_Status,Product,Prospector,WORK_DONE_FOR,WORK_STATUS,Reason_For_Loss__s,Modified_Time';
 
 export async function syncZoho(): Promise<number> {
   const token = await accessToken();
@@ -111,5 +122,7 @@ export async function syncZoho(): Promise<number> {
     if (!body.info?.more_records || page >= 100) break;
     page++;
   }
+  // Calls + meetings for the effort snapshot (a failure here doesn't stop the deals sync).
+  try { await syncCrmActivity(); } catch (e) { console.warn('[zoho] calls/meetings:', e instanceof Error ? e.message : e); }
   return count;
 }
