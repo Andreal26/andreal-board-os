@@ -151,17 +151,28 @@ export function parseSeo(values: string[][]): Map<string, SeoMonth> {
 const brandOf = (title: string) => title.replace(/\s*[—–-]?\s*Monthly Dashboard.*$/i, '').trim() || title;
 const SKIP_TABS = /^(read ?me|seo|settings|data)$/i;
 
-export async function marketingFeedUrl() {
+export async function marketingFeedUrl(ids = marketingSheetIds(), offset = 0) {
   const { url } = await accountsSheetConnection();
   if (!url) throw new Error('Connect the Accounts sheet link first (Settings) — Marketing uses the same Apps Script link');
-  const specs = marketingSheetIds().map((id, i) => ({ key: `m${i}`, id, tab: 'all', skip: '^(read ?me|data)$' }));
+  const specs = ids.map((id, i) => ({ key: `m${i + offset}`, id, tab: 'all', skip: '^(read ?me|data)$' }));
   return `${url}&feed=sheets&specs=${encodeURIComponent(JSON.stringify(specs))}`;
 }
 
+/** Google's own message from an Apps Script error page (HTML), for a readable sync error. */
+const scriptError = (raw: string) =>
+  raw.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 200);
+
 export async function syncMarketingSheets(): Promise<number> {
-  const body = (await fetchJson(await marketingFeedUrl(), { redirect: 'follow' })) as Feed;
-  if (body.error) throw new Error(`Apps Script: ${body.error}`);
-  if (!body.sheets) throw new Error('The Apps Script link needs its latest version (tab=all support)');
+  // Two sheets per request: all tabs of 7 dashboards in one call can exceed Apps Script's time / size limits.
+  const all = marketingSheetIds();
+  const sheets: NonNullable<Feed['sheets']> = {};
+  for (let i = 0; i < all.length; i += 2) {
+    const part = (await fetchJson(await marketingFeedUrl(all.slice(i, i + 2), i), { redirect: 'follow' })) as Feed & { raw?: string };
+    if (part.error) throw new Error(`Apps Script: ${part.error}`);
+    if (!part.sheets) throw new Error(part.raw ? `Apps Script: ${scriptError(part.raw)}` : 'The Apps Script link needs its latest version (tab=all support)');
+    Object.assign(sheets, part.sheets);
+  }
+  const body = { sheets };
   const ids = marketingSheetIds();
   const seen: string[] = [];
   const problems: string[] = [];
