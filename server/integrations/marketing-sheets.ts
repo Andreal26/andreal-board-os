@@ -166,11 +166,23 @@ export async function syncMarketingSheets(): Promise<number> {
   // Two sheets per request: all tabs of 7 dashboards in one call can exceed Apps Script's time / size limits.
   const all = marketingSheetIds();
   const sheets: NonNullable<Feed['sheets']> = {};
-  for (let i = 0; i < all.length; i += 2) {
-    const part = (await fetchJson(await marketingFeedUrl(all.slice(i, i + 2), i), { redirect: 'follow' })) as Feed & { raw?: string };
+  const fetchPart = async (ids: string[], offset: number) => {
+    const part = (await fetchJson(await marketingFeedUrl(ids, offset), { redirect: 'follow' })) as Feed & { raw?: string };
     if (part.error) throw new Error(`Apps Script: ${part.error}`);
     if (!part.sheets) throw new Error(part.raw ? `Apps Script: ${scriptError(part.raw)}` : 'The Apps Script link needs its latest version (tab=all support)');
-    Object.assign(sheets, part.sheets);
+    return part.sheets;
+  };
+  for (let i = 0; i < all.length; i += 2) {
+    try {
+      Object.assign(sheets, await fetchPart(all.slice(i, i + 2), i));
+    } catch (e) {
+      // One sheet without access fails the whole request: retry one by one so the others still update.
+      for (let j = i; j < Math.min(i + 2, all.length); j++) {
+        try { Object.assign(sheets, await fetchPart([all[j]], j)); }
+        catch (err) { sheets[`m${j}`] = { error: /permission/i.test(String(err)) ? 'no access — share it with admin@andreal.in' : String(err instanceof Error ? err.message : err).slice(0, 160) }; }
+      }
+      if (!/permission|Apps Script: Error/i.test(String(e))) console.warn('[marketing-sheets]', e);
+    }
   }
   const body = { sheets };
   const ids = marketingSheetIds();
