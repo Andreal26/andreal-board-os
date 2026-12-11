@@ -18,7 +18,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path?: 
     const f = await misFile(file);
     if (!f) return page('Not found', 404);
     return new NextResponse(f.body, {
-      headers: { 'Content-Type': f.type, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "frame-ancestors 'self'", 'X-Content-Type-Options': 'nosniff' },
+      headers: { 'Content-Type': f.type, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "frame-ancestors 'self' https://huggingface.co", 'X-Content-Type-Options': 'nosniff' },
     });
   } catch (e) {
     return page(`Could not load the Team MIS: ${e instanceof Error ? e.message : String(e)}`, 502);
