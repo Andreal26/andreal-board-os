@@ -25,6 +25,7 @@ export default function Shell({ user, children }: { user: User; children: React.
             <div className="px-3 pb-1 text-[11px] uppercase tracking-wider text-ink-500">Department data</div>
             <div className="space-y-0.5">
               {depts.map((d) => <NavLink key={d} href={`/d/${d}`}>{DEPARTMENTS[d].name}</NavLink>)}
+              {canViewDept(user, 'hr') && <NavLink href="/mis">Team MIS</NavLink>}
             </div>
           </div>
           <div>
@@ -46,7 +47,7 @@ export default function Shell({ user, children }: { user: User; children: React.
       <div className="min-w-0 flex-1">
         <MobileNav
           user={{ name: user.name, role: user.role, company: user.company }}
-          depts={depts.map((d) => ({ href: `/d/${d}`, label: DEPARTMENTS[d].name }))}
+          depts={[...depts.map((d) => ({ href: `/d/${d}`, label: DEPARTMENTS[d].name })), ...(canViewDept(user, 'hr') ? [{ href: '/mis', label: 'Team MIS' }] : [])]}
         />
         <main className="mx-auto max-w-[1400px] p-3 sm:p-4 md:p-6">{children}</main>
       </div>
