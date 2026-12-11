@@ -17,7 +17,15 @@ export async function GET(_req: Request, { params }: { params: Promise<{ path?: 
   try {
     const f = await misFile(file);
     if (!f) return page('Not found', 404);
-    return new NextResponse(f.body, {
+    let body: ArrayBuffer | string = f.body;
+    if (file === 'index.html') {
+      // Google's Apps Script link can take longer than the MIS's 15 s on its first call of the day:
+      // allow 45 s, and retry once by itself if the first try still fails.
+      body = new TextDecoder().decode(f.body)
+        .replace('fin(false),15000)', 'fin(false),45000)')
+        .replace('</body>', `<script>(function(){var tries=0;var t=setInterval(function(){var el=document.body.innerText||'';if(/gateway not reachable/i.test(el)&&tries<1&&typeof liveFetch==='function'){tries++;liveFetch();}if(tries>=1||/Live ·/.test(el))clearInterval(t);},3000);})();</script></body>`);
+    }
+    return new NextResponse(body, {
       headers: { 'Content-Type': f.type, 'Cache-Control': 'private, no-store', 'Content-Security-Policy': "frame-ancestors 'self' https://huggingface.co", 'X-Content-Type-Options': 'nosniff' },
     });
   } catch (e) {
