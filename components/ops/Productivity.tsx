@@ -21,8 +21,9 @@ function Row({ r, strong }: { r: ProdRow; strong?: boolean }) {
       <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{h(r.available)}</td>
       <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{h(r.assigned)}</td>
       <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{h(r.completedEst)}</td>
-      <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{h(r.actualOnCompleted)}</td>
+      <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{r.actualOnCompleted ? `${h(r.effEst)} / ${h(r.actualOnCompleted)}` : '—'}</td>
       <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{h(r.logged)}</td>
+      <td className="px-2 py-1.5 text-right tabular-nums text-gray-400">{r.lastLog ? shortDate(r.lastLog) : '—'}</td>
     </tr>
   );
 }
@@ -42,22 +43,25 @@ export default function Productivity({ data, period }: { data: { range: { from: 
       <p className="text-[11px] text-gray-400">
         {shortDate(data.range.from)} – {shortDate(data.range.to)} · <b className="text-gray-300">Occupancy</b> = assigned task hours ÷ available hours ·{' '}
         <b className="text-gray-300">Efficiency</b> = estimated hours ÷ actual hours taken (completed tasks) · <b className="text-gray-300">Utilization</b> = estimated hours of completed tasks ÷ available hours ·
-        available = working days (Mon–Sat) × 8 h{period === 'mtd' ? ' minus leave' : ''}. From Zoho Projects task estimates and time logs.
+        available = working days (Mon–Sat) × 8 h{period === 'mtd' ? ' minus leave' : ''}. Efficiency counts only completed tasks with time logged against them. From Zoho Projects task estimates and time logs.
       </p>
+      {data.total?.lastLog && data.total.lastLog < data.range.to && (
+        <div className="rounded-lg border border-rag-amber/50 bg-rag-amber/[0.08] px-3 py-2 text-xs text-amber-200">⚠ No time has been logged in Zoho Projects after {shortDate(data.total.lastLog)} — figures after that date are incomplete until the team logs their hours.</div>
+      )}
       {!data.total ? <p className="text-sm text-gray-400">No task estimates or time logs for this period yet.</p> : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-ink-700">
                 <th className={`${TH} text-left`}>Person</th><th className={TH}>Occupancy</th><th className={TH}>Efficiency</th><th className={TH}>Utilization</th>
-                <th className={TH}>Avail. h</th><th className={TH}>Assigned h</th><th className={TH}>Est. h done</th><th className={TH}>Actual h on done</th><th className={TH}>Logged h</th>
+                <th className={TH}>Avail. h</th><th className={TH}>Assigned h</th><th className={TH}>Est. h done</th><th className={TH}>Est. / actual h (logged tasks)</th><th className={TH}>Logged h</th><th className={TH}>Last log</th>
               </tr>
             </thead>
             <tbody>
               <Row r={data.total} strong />
               {data.teams.map((t) => (
                 <Fragment key={t.team}>
-                  <tr className="bg-ink-850"><td colSpan={9} className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-teal-300">{t.team}</td></tr>
+                  <tr className="bg-ink-850"><td colSpan={10} className="px-2 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-teal-300">{t.team}</td></tr>
                   <Row r={{ ...t, person: `${t.team} — team` }} strong />
                   {data.rows.filter((r) => r.team === t.team).map((r) => <Row key={r.person} r={r} />)}
                 </Fragment>

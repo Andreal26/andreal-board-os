@@ -136,7 +136,7 @@ export const teamOf = (person: string) => {
 
 export interface ProdRow {
   person: string; team: string;
-  available: number; assigned: number; completedEst: number; actualOnCompleted: number; logged: number;
+  available: number; assigned: number; completedEst: number; effEst: number; actualOnCompleted: number; logged: number; lastLog: string | null;
   occupancy: number | null; efficiency: number | null; utilization: number | null;
 }
 const pct = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 1000) / 10 : null);
@@ -164,7 +164,7 @@ export async function productivity(p: ProdPeriod = 'mtd', today = todayIst()): P
     if (!r) {
       const person = names.get(pid) ?? pid;
       const lv = leave.get(person.toLowerCase().split(/\s+/)[0]) ?? 0;
-      r = { person, team: teamOf(person), available: Math.max(0, (days - lv) * HOURS_PER_DAY), assigned: 0, completedEst: 0, actualOnCompleted: 0, logged: 0, occupancy: null, efficiency: null, utilization: null };
+      r = { person, team: teamOf(person), available: Math.max(0, (days - lv) * HOURS_PER_DAY), assigned: 0, completedEst: 0, effEst: 0, actualOnCompleted: 0, logged: 0, lastLog: null, occupancy: null, efficiency: null, utilization: null };
       people.set(pid, r);
     }
     return r;
@@ -185,22 +185,27 @@ export async function productivity(p: ProdPeriod = 'mtd', today = todayIst()): P
     if (w.done_day && w.done_day >= range.from && w.done_day <= range.to) {
       const r = get(w.person_id);
       r.completedEst += w.est_hours;
-      r.actualOnCompleted += actualByTask.get(`${w.person_id}|${w.task_id}`) ?? 0;
+      // Efficiency only compares tasks that have time logged against them.
+      const act = actualByTask.get(`${w.person_id}|${w.task_id}`) ?? 0;
+      if (act > 0) { r.effEst += w.est_hours; r.actualOnCompleted += act; }
     }
   }
+  const lastByPid = new Map<string, string>();
+  for (const l of logs) if (l.hours > 0 && (!lastByPid.has(l.person_id) || l.day > lastByPid.get(l.person_id)!)) lastByPid.set(l.person_id, l.day);
+  for (const [pid, r] of people) r.lastLog = lastByPid.get(pid) ?? null;
   const finish = (r: ProdRow) => {
     r.occupancy = pct(r.assigned, r.available);
-    r.efficiency = r.actualOnCompleted > 0 ? pct(r.completedEst, r.actualOnCompleted) : null;
+    r.efficiency = r.actualOnCompleted > 0 ? pct(r.effEst, r.actualOnCompleted) : null;
     r.utilization = pct(r.completedEst, r.available);
-    for (const k of ['available', 'assigned', 'completedEst', 'actualOnCompleted', 'logged'] as const) r[k] = Math.round(r[k] * 10) / 10;
+    for (const k of ['available', 'assigned', 'completedEst', 'effEst', 'actualOnCompleted', 'logged'] as const) r[k] = Math.round(r[k] * 10) / 10;
     return r;
   };
   const rows = [...people.values()].filter((r) => !/^unassigned/i.test(r.person) && (r.assigned > 0 || r.logged > 0 || r.completedEst > 0)).map(finish)
     .sort((a, b) => a.team.localeCompare(b.team) || a.person.localeCompare(b.person));
   const sum = (list: ProdRow[], person: string, team: string): ProdRow => finish({
     person, team, available: list.reduce((a, r) => a + r.available, 0), assigned: list.reduce((a, r) => a + r.assigned, 0),
-    completedEst: list.reduce((a, r) => a + r.completedEst, 0), actualOnCompleted: list.reduce((a, r) => a + r.actualOnCompleted, 0),
-    logged: list.reduce((a, r) => a + r.logged, 0), occupancy: null, efficiency: null, utilization: null,
+    completedEst: list.reduce((a, r) => a + r.completedEst, 0), effEst: list.reduce((a, r) => a + r.effEst, 0), actualOnCompleted: list.reduce((a, r) => a + r.actualOnCompleted, 0),
+    logged: list.reduce((a, r) => a + r.logged, 0), lastLog: list.map((r) => r.lastLog).filter(Boolean).sort().pop() ?? null, occupancy: null, efficiency: null, utilization: null,
   });
   const teams = [...new Set(rows.map((r) => r.team))].map((t) => sum(rows.filter((r) => r.team === t), t, t));
   return { range, rows, teams, total: rows.length ? sum(rows, 'All teams', '') : null };
