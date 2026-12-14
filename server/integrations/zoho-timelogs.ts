@@ -25,10 +25,15 @@ export async function fetchTimeLogs(from: string, to: string): Promise<Map<strin
   const portals = await zohoProjectsPortals(token);
   const out = new Map<string, PersonHours & { dates: Set<string> }>();
   const types = (process.env.ZOHO_TIMELOG_TYPES || 'task,general,issue').split(',').map((t) => t.trim()).filter(Boolean);
+  const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+  // One week per request (Zoho returns only ~15 days of a longer range); each log counted once by id.
+  const windows: [string, string][] = [];
+  for (let a = from; a <= to; a = addDays(a, 7)) { const b = addDays(a, 6); windows.push([a, b < to ? b : to]); }
+  const seen = new Set<string>();
   for (const portal of portals) {
-    for (const type of types) {
+    for (const [wa, wb] of windows) for (const type of types) {
       for (let page = 1; page <= 50; page++) {
-        const qs = new URLSearchParams({ start_date: from, end_date: to, module: JSON.stringify({ type }), page: String(page), per_page: '100' });
+        const qs = new URLSearchParams({ start_date: wa, end_date: wb, module: JSON.stringify({ type }), page: String(page), per_page: '100' });
         let body: any;
         try {
           body = await fetchJson(`${await apiBase()}/api/v3/portal/${portal.id}/timelogs?${qs}`, { headers: { Authorization: `Zoho-oauthtoken ${token}` } });
@@ -38,6 +43,10 @@ export async function fetchTimeLogs(from: string, to: string): Promise<Map<strin
         }
         for (const day of body?.time_logs ?? []) {
           for (const l of day.log_details ?? []) {
+            const lid = str(l.id);
+            if (lid) { if (seen.has(lid)) continue; seen.add(lid); }
+            const ld = str(l.date ?? day.date).slice(0, 10);
+            if (ld && (ld < from || ld > to)) continue;
             const name = str(l.owner?.name) || [str(l.owner?.first_name), str(l.owner?.last_name)].filter(Boolean).join(' ');
             if (!name) continue;
             const k = nameKey(name);

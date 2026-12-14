@@ -62,18 +62,15 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
     // Time logs: the whole financial year the first time, then the last 45 days.
     // Full year once (and again whenever the loader version changes), then the last 45 days.
     const ver = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'ops_timelog_version'`);
-    const full = ver?.value !== '2';
+    const full = ver?.value !== '3';
     const from = full ? fy : addDays(todayIst(), -45);
     const to = todayIst();
     const agg = new Map<string, { pid: string; person: string; task: string; day: string; hours: number }>();
-    // One calendar month per request: Zoho quietly returns only part of the logs for a long date range.
+    // One week per request: Zoho quietly returns only about the first 15 days of a longer range.
+    // Neighbouring weeks can overlap by a day (time zones), so each log is counted once, by its id.
     const windows: [string, string][] = [];
-    for (let a = from; a <= to;) {
-      const monthEnd = new Date(Date.UTC(Number(a.slice(0, 4)), Number(a.slice(5, 7)), 0)).toISOString().slice(0, 10);
-      const b = monthEnd < to ? monthEnd : to;
-      windows.push([a, b]);
-      a = addDays(b, 1);
-    }
+    for (let a = from; a <= to; a = addDays(a, 7)) { const b = addDays(a, 6); windows.push([a, b < to ? b : to]); }
+    const seen = new Set<string>();
     for (const [wa, wb] of windows) for (const type of ['task', 'general', 'issue']) {
       for (let page = 1; page <= 100; page++) {
         const qs = new URLSearchParams({ start_date: wa, end_date: wb, module: JSON.stringify({ type }), page: String(page), per_page: '100' });
@@ -81,9 +78,12 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
         try { body = await fetchJson(`${base}/api/v3/portal/${portal.id}/timelogs?${qs}`, auth); } catch (e) { if (type === 'task') throw e; break; }
         for (const d of body?.time_logs ?? []) for (const l of d.log_details ?? []) {
           const pid = str(l.owner?.zpuid); if (!pid) continue;
+          const lid = str(l.id);
+          if (lid) { if (seen.has(lid)) continue; seen.add(lid); }
           const person = str(l.owner?.name) || [str(l.owner?.first_name), str(l.owner?.last_name)].filter(Boolean).join(' ');
           const task = type === 'task' ? str(l.module_detail?.id) : '';
           const day = str(l.date ?? d.date).slice(0, 10);
+          if (day < from || day > to) continue;
           const k = `${pid}|${task}|${day}`;
           const curL = agg.get(k) ?? { pid, person, task, day, hours: 0 };
           curL.hours += hrs(l.log_hour);
@@ -98,7 +98,7 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
       await query(`INSERT INTO ops_timelog (person_id, person, task_id, day, hours) VALUES ($1,$2,$3,$4,$5)
                    ON CONFLICT (person_id, task_id, day) DO UPDATE SET hours = EXCLUDED.hours, person = EXCLUDED.person`, [r.pid, r.person, r.task, r.day, r.hours]);
   }
-  await query(`INSERT INTO app_settings (key, value) VALUES ('ops_timelog_version', '2') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
+  await query(`INSERT INTO app_settings (key, value) VALUES ('ops_timelog_version', '3') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   return { tasks, logs };
 }
 
