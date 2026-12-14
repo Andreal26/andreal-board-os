@@ -60,8 +60,10 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
     }
     await query(`INSERT INTO app_settings (key, value) VALUES ('ops_tasks_cursor', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [startedAt]);
     // Time logs: the whole financial year the first time, then the last 45 days.
-    const have = await one<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ops_timelog WHERE day < $1`, [addDays(todayIst(), -45)]);
-    const from = have && have.n > 0 ? addDays(todayIst(), -45) : fy;
+    // Full year once (and again whenever the loader version changes), then the last 45 days.
+    const ver = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'ops_timelog_version'`);
+    const full = ver?.value !== '2';
+    const from = full ? fy : addDays(todayIst(), -45);
     const to = todayIst();
     const agg = new Map<string, { pid: string; person: string; task: string; day: string; hours: number }>();
     // One calendar month per request: Zoho quietly returns only part of the logs for a long date range.
@@ -91,11 +93,12 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
         if (!body?.page_info?.has_next_page) break;
       }
     }
-    await query(`DELETE FROM ops_timelog WHERE day >= $1 AND day <= $2`, [from, to]);
+    await query(full ? `DELETE FROM ops_timelog` : `DELETE FROM ops_timelog WHERE day >= $1 AND day <= $2`, full ? [] : [from, to]);
     for (const r of agg.values())
       await query(`INSERT INTO ops_timelog (person_id, person, task_id, day, hours) VALUES ($1,$2,$3,$4,$5)
                    ON CONFLICT (person_id, task_id, day) DO UPDATE SET hours = EXCLUDED.hours, person = EXCLUDED.person`, [r.pid, r.person, r.task, r.day, r.hours]);
   }
+  await query(`INSERT INTO app_settings (key, value) VALUES ('ops_timelog_version', '2') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   return { tasks, logs };
 }
 
