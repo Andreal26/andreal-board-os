@@ -18,7 +18,7 @@ function Num({ c }: { c: Cell }) {
     <div className="leading-tight">
       <span className={`font-semibold tabular-nums ${tone(c.pct)}`}>{inr(c.actual)}</span>
       {c.target !== null && <span className="text-[11px] text-gray-400"> / {inr(Math.round(c.target))}</span>}
-      {c.pct !== null && <div className={`text-[11px] tabular-nums ${tone(c.pct)}`}>{c.pct}%</div>}
+      {c.pct !== null && <div className={`text-[11px] tabular-nums ${tone(c.pct)}`}>{c.pct}%{c.remaining ? <span className="text-gray-400"> · {inr(c.remaining)} left</span> : ''}</div>}
     </div>
   );
 }
@@ -32,13 +32,13 @@ function Effort({ s }: { s: Snap }) {
     const actual = s.effort.reduce((a, r) => a + r[kind][k].actual, 0);
     const all = s.effort.every((r) => r[kind][k].target !== null);
     const target = all ? s.effort.reduce((a, r) => a + (r[kind][k].target ?? 0), 0) : null;
-    return { actual, target, pct: target ? Math.round((actual / target) * 1000) / 10 : null };
+    return { actual, target, pct: target ? Math.round((actual / target) * 1000) / 10 : null, remaining: target ? Math.max(0, Math.round(target - actual)) : null };
   };
   return (
     <section className="card card-pad">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">1 · Effort — calls and meetings vs target</h2>
-        <span className="text-[11px] text-gray-400">Running totals to {shortDate(s.ranges.yday.to)} · WTD from {shortDate(s.ranges.wtd.from)} · YTD from {shortDate(s.ranges.ytd.from)} · Mon–Sat</span>
+        <span className="text-[11px] text-gray-400">Running totals to {shortDate(s.ranges.ytd.to)} · WTD from {shortDate(s.ranges.wtd.from)} · YTD from {shortDate(s.ranges.ytd.from)} · Mon–Sat</span>
       </div>
       {s.effort.length === 0 ? <p className="text-sm text-gray-400">No calls or meetings synced yet — run Sync integrations in Settings.</p> : (
         <div className="overflow-x-auto">
@@ -59,7 +59,7 @@ function Effort({ s }: { s: Snap }) {
                 <tr key={r.person} className="border-b border-ink-800">
                   <td className="px-2 py-1.5 text-left text-gray-100">
                     {r.person}
-                    <div className="text-[11px] text-gray-400">{r.targets.calls || r.targets.meetings ? `Target ${r.targets.calls ?? 0} calls · ${r.targets.meetings ?? 0} meetings / day` : 'No target set'}</div>
+                    <div className="text-[11px] text-gray-400">{r.targets.calls || r.targets.meetings ? `Target ${r.targets.calls ?? 0} calls · ${r.targets.meetings ?? 0} meetings / day (Mon–Fri)` : 'No target set'}</div>
                   </td>
                   {COLS.map((c) => <td key={`c${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.calls[c.key]} /></td>)}
                   {COLS.map((c) => <td key={`m${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.meetings[c.key]} /></td>)}
@@ -74,7 +74,7 @@ function Effort({ s }: { s: Snap }) {
           </table>
         </div>
       )}
-      <p className="mt-2 text-[11px] text-gray-400">Last working day = {shortDate(s.ranges.yday.from)}. Meetings marked Failed in Zoho are not counted. Colours: green 100%+, yellow 80–99%, red below 80%.</p>
+      <p className="mt-2 text-[11px] text-gray-400">Targets count Monday–Friday only (a week = 5 days, e.g. 70 calls/day → 350); Saturday calls are counted but carry no target. Last day = {shortDate(s.ranges.yday.from)}. Meetings marked Failed in Zoho are not counted. Green 100%+, yellow 80–99%, red below 80%.</p>
     </section>
   );
 }
@@ -85,6 +85,8 @@ function CompanyCard({ b }: { b: CompanyBlock }) {
     { label: 'RFQs closed (won)', cells: (k) => <Num c={b.won[k]} /> },
     { label: 'Won value', cells: (k) => <span className="tabular-nums text-gray-100">{b.wonValue[k] ? money(b.wonValue[k]) : '—'}</span> },
     { label: 'Lost', cells: (k) => <span className="tabular-nums text-gray-300">{b.lost[k]}</span> },
+    { label: 'Closing % (won ÷ won + lost)', cells: (k) => <span className={`tabular-nums ${b.closingPct[k] === null ? 'text-gray-500' : 'text-gray-100'}`}>{b.closingPct[k] === null ? '—' : `${b.closingPct[k]}%`}</span> },
+    { label: 'Running — still open of RFQs added', cells: (k) => <span className="tabular-nums text-gray-100">{b.running[k].count}{b.running[k].pct !== null ? <span className="text-[11px] text-gray-400"> · {b.running[k].pct}%</span> : ''}</span> },
     { label: 'Existing clients — added / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.existing.added[k]} / {b.existing.won[k]}</span> },
     { label: 'Outbound — added / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.outbound.added[k]} / {b.outbound.won[k]}</span> },
     { label: 'Inbound — leads in / closed', cells: (k) => <span className="tabular-nums text-gray-100">{b.inbound.added[k]} / {b.inbound.won[k]}</span> },
@@ -116,11 +118,50 @@ function CompanyCard({ b }: { b: CompanyBlock }) {
       </div>
       <div className="flex flex-wrap gap-1.5 text-xs">
         {[
-          ['Open deals', b.status.open, ''], ['Hot', b.status.hot, 'text-rag-red'], ['Warm', b.status.warm, 'text-rag-amber'], ['Cold', b.status.cold, 'text-sky-300'],
+          ['Deals (all)', b.totalDeals, ''], ['Open deals', b.status.open, ''], ['Hot', b.status.hot, 'text-rag-red'], ['Warm', b.status.warm, 'text-rag-amber'], ['Cold', b.status.cold, 'text-sky-300'],
           ['Quiet 14+ days', b.status.quiet, b.status.quiet ? 'text-rag-amber' : ''], ['Won this month', b.status.wonMtd, 'text-rag-green'], ['Lost this month', b.status.lostMtd, ''],
         ].map(([l, v, c]) => (
           <span key={String(l)} className="rounded-full border border-ink-700 px-2.5 py-1 text-gray-300">{l} <b className={`tabular-nums ${c || 'text-white'}`}>{v}</b></span>
         ))}
+      </div>
+    </section>
+  );
+}
+
+function Leads({ s }: { s: Snap }) {
+  const l = s.leads!;
+  const stages = ['Hot', 'Warm', 'Cold', 'Not set'];
+  const statusOrder = Object.entries(l.byStatus).sort((a, b) => b[1] - a[1]);
+  return (
+    <section className="card card-pad">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">2 · Leads — working leads and lead pipeline</h2>
+        <span className="text-[11px] text-gray-400">Zoho CRM Leads · all companies</span>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div>
+          <div className="text-[11px] text-gray-400">Working leads</div>
+          <div className="font-display text-3xl font-extrabold text-white">{inr(l.working)}</div>
+          <div className="text-[11px] text-gray-400">of {inr(l.total)} leads · Active, Contacted, Pre-Qualified, MQL, SQL, Cadence</div>
+          <div className="mt-2 text-[11px] text-gray-400">Leads added: last day <b className="text-gray-100">{l.added.yday}</b> · WTD <b className="text-gray-100">{l.added.wtd}</b> · MTD <b className="text-gray-100">{l.added.mtd}</b> · YTD <b className="text-gray-100">{l.added.ytd}</b></div>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] text-gray-400">Lead pipeline (working leads by Lead Stage)</div>
+          <div className="grid grid-cols-4 gap-2">
+            {stages.map((k) => (
+              <div key={k} className="rounded-lg border border-ink-700 px-2 py-2 text-center">
+                <div className={`font-display text-xl font-extrabold ${k === 'Hot' ? 'text-rag-red' : k === 'Warm' ? 'text-rag-amber' : k === 'Cold' ? 'text-sky-300' : 'text-gray-400'}`}>{inr(l.stageWorking[k] ?? 0)}</div>
+                <div className="text-[11px] text-gray-400">{k}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="mb-1 text-[11px] text-gray-400">All leads by status</div>
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {statusOrder.map(([k, v]) => <span key={k} className="rounded-full border border-ink-700 px-2.5 py-1 text-gray-300">{k} <b className="tabular-nums text-white">{inr(v)}</b></span>)}
+          </div>
+        </div>
       </div>
     </section>
   );
@@ -150,7 +191,7 @@ function TargetsForm({ s, onClose }: { s: Snap; onClose: () => void }) {
       <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">Set targets</h2>
       <div className="grid gap-4 lg:grid-cols-2">
         <div>
-          <div className="mb-1 text-xs text-gray-400">Effort per person, per working day</div>
+          <div className="mb-1 text-xs text-gray-400">Effort per person, per working day (Mon–Fri)</div>
           <table className="text-sm">
             <thead><tr><th className="pr-3 text-left text-[11px] text-gray-400">Person</th><th className="px-1 text-[11px] text-gray-400">Calls</th><th className="px-1 text-[11px] text-gray-400">Meetings</th></tr></thead>
             <tbody>
@@ -195,11 +236,12 @@ export default function SalesSnapshot({ snapshot, canEditTargets }: { snapshot: 
   return (
     <div className="space-y-4">
       {canEditTargets && !editing && (
-        <div className="flex justify-end"><button onClick={() => setEditing(true)} className="rounded-md border border-ink-700 px-3 py-1.5 text-xs text-gray-300 hover:border-teal-400">Set targets</button></div>
+        <div className="flex justify-end"><button onClick={() => setEditing(true)} className="rounded-md bg-teal-400 px-3 py-1.5 text-xs font-semibold text-ink-950 hover:bg-teal-300">Set targets</button></div>
       )}
       {editing && <TargetsForm s={snapshot} onClose={() => setEditing(false)} />}
       <Effort s={snapshot} />
-      <div className="kicker">2 · Results, existing clients, outbound / inbound — by company</div>
+      {snapshot.leads && <Leads s={snapshot} />}
+      <div className="kicker">3 · Results, existing clients, outbound / inbound — by company</div>
       <div className="grid gap-4 xl:grid-cols-2">
         {snapshot.companies.map((b) => <CompanyCard key={b.company} b={b} />)}
       </div>

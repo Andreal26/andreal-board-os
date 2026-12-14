@@ -3,7 +3,8 @@ import { upsertExternal } from '@/server/records';
 import { parseDate } from '@/lib/validation';
 import { fetchJson } from '@/server/integrations/shared';
 import { zohoAccessToken, zohoConnection } from '@/server/integrations/zoho-oauth';
-import { syncCrmActivity } from '@/server/integrations/zoho-activity';
+import { syncCrmActivity, syncCrmLeads } from '@/server/integrations/zoho-activity';
+import { linkSalesTargetsToHr } from '@/server/sales-hr-link';
 
 /**
  * Zoho CRM → Sales tab (full refresh of all Deals on every run; existing rows are updated in place).
@@ -124,5 +125,7 @@ export async function syncZoho(): Promise<number> {
   }
   // Calls + meetings for the effort snapshot (a failure here doesn't stop the deals sync).
   try { await syncCrmActivity(); } catch (e) { console.warn('[zoho] calls/meetings:', e instanceof Error ? e.message : e); }
+  try { await syncCrmLeads(); } catch (e) { console.warn('[zoho] leads:', e instanceof Error ? e.message : e); }
+  try { await linkSalesTargetsToHr(); } catch (e) { console.warn('[zoho] sales → HR:', e instanceof Error ? e.message : e); }
   return count;
 }

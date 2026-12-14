@@ -79,3 +79,31 @@ export async function syncCrmActivity(): Promise<number> {
   if (newest) await query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [CURSOR, newest]);
   return count;
 }
+
+/** Zoho CRM Leads → counts by Lead Status, Lead Stage (Hot / Warm / Cold) of working leads, and leads created per day this FY. */
+export async function syncCrmLeads(): Promise<number> {
+  const token = await zohoAccessToken('crm');
+  const conn = await zohoConnection('crm');
+  const from = fyStart(todayIst());
+  const working = new Set(['Active', 'Contacted', 'Pre-Qualified', 'MQL', 'SQL', 'Cadence']);
+  const byStatus: Record<string, number> = {};
+  const stageWorking: Record<string, number> = {};
+  const createdByDay: Record<string, number> = {};
+  let n = 0;
+  for (let page = 1; page <= 100; page++) {
+    const body = await fetchJson(`${conn.apiUrl}/crm/v2/Leads?fields=Lead_Status,Lead_Stage,Created_Time&page=${page}&per_page=200`,
+      { headers: { Authorization: `Zoho-oauthtoken ${token}` } });
+    for (const r of body?.data ?? []) {
+      const st = name(r.Lead_Status) || 'No status';
+      byStatus[st] = (byStatus[st] ?? 0) + 1;
+      if (working.has(st)) { const sg = name(r.Lead_Stage) || 'Not set'; stageWorking[sg] = (stageWorking[sg] ?? 0) + 1; }
+      const d = String(r.Created_Time ?? '').slice(0, 10);
+      if (d >= from) createdByDay[d] = (createdByDay[d] ?? 0) + 1;
+      n++;
+    }
+    if (!body?.info?.more_records) break;
+  }
+  await query(`INSERT INTO app_settings (key, value) VALUES ('crm_leads_summary', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify({ asOf: new Date().toISOString(), byStatus, stageWorking, createdByDay })]);
+  return n;
+}
