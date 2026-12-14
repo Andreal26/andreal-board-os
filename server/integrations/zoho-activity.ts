@@ -47,7 +47,9 @@ export async function syncCrmActivity(): Promise<number> {
   const token = await zohoAccessToken('crm');
   const conn = await zohoConnection('crm');
   const from = fyStart(todayIst());
-  const cursorRow = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = $1`, [CURSOR]);
+  // Version 2: re-read the whole year once so planned-but-unmade calls already stored get removed.
+  const ver = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'crm_activity_version'`);
+  const cursorRow = ver?.value === '2' ? await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = $1`, [CURSOR]) : null;
   // Re-read two days before the last change seen, to catch late edits.
   const since = cursorRow ? new Date(Date.parse(cursorRow.value) - 2 * 86400_000).toISOString() : null;
   let newest = cursorRow?.value ?? '';
@@ -80,6 +82,7 @@ export async function syncCrmActivity(): Promise<number> {
   // Drop rows from earlier financial years.
   await query(`DELETE FROM crm_activity WHERE day < $1`, [from]);
   if (newest) await query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [CURSOR, newest]);
+  await query(`INSERT INTO app_settings (key, value) VALUES ('crm_activity_version', '2') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`);
   return count;
 }
 
