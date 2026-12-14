@@ -6,6 +6,7 @@ const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'O
 const LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** "2026-09" → "Sep-26" (as the sheet writes it) or "September 2026". */
 const monthName = (ym: string, long = false) => {
+  if (ym === 'FY') return long ? 'the full year (Apr–Mar)' : 'Full year';
   const [y, m] = ym.split('-').map(Number);
   return long ? `${LONG[m - 1]} ${y}` : `${SHORT[m - 1]}-${String(y).slice(2)}`;
 };
@@ -31,13 +32,32 @@ const growth = (m?: Metrics) => (m && (m.followerGrowthFb !== undefined || m.fol
 /** The sheet's own Engagement rate row wins; otherwise Engagement ÷ Reach. */
 const engRate = (m?: Metrics) => (m?.sheetEngagementRate !== undefined ? m.sheetEngagementRate : m?.engagements !== undefined && (m.reach || m.impressions) ? (m.engagements / (m.reach || m.impressions)) * 100 : undefined);
 
+/** "FY" = the whole financial year: flows summed, followers at the latest month, engagement rate averaged. */
+export const FY = 'FY';
+const SUM_KEYS = ['reach', 'impressions', 'engagements', 'likes', 'shares', 'comments', 'postsPublished', 'organicTraffic', 'clicks', 'actualSpend', 'leads', 'mql', 'formsTaken', 'admissions', 'revenueInfluenced', 'followerGrowthFb', 'followerGrowthIg'];
+function annual(d: MktDashboard): Metrics | undefined {
+  const ms = activeMonths(d).map((m) => d.metrics[m]).filter(Boolean);
+  if (!ms.length) return undefined;
+  const out: Metrics = {};
+  for (const k of SUM_KEYS) { const v = ms.filter((m) => m[k] !== undefined); if (v.length) out[k] = v.reduce((a, m) => a + m[k], 0); }
+  const last = [...ms].reverse();
+  for (const k of ['followersFb', 'followersIg']) { const v = last.find((m) => m[k] !== undefined); if (v) out[k] = v[k]; }
+  const rates = ms.map((m) => engRate(m)).filter((x): x is number => x !== undefined);
+  if (rates.length) out.sheetEngagementRate = rates.reduce((a, b) => a + b, 0) / rates.length;
+  return out;
+}
+const metricsFor = (d: MktDashboard, month: string) => (month === FY ? annual(d) : d.metrics[month]);
+const seoMonth = (d: MktDashboard, month: string) => (month === FY ? [...activeMonths(d)].reverse().find((m) => d.seo[m]) ?? '' : month);
+
 interface Card { label: string; value?: number; prev?: number; unit?: '₹' | '%' | 'x'; better?: 'higher' | 'lower'; note?: string; tone?: 'good' | 'bad' }
 
 function cardsFor(d: MktDashboard, month: string): { section: string; cards: Card[] }[] {
+  const fy = month === FY;
   const i = d.months.indexOf(month);
-  const pm = i > 0 ? d.months[i - 1] : undefined;
-  const m = d.metrics[month], p = pm ? d.metrics[pm] : undefined;
-  const s = d.seo[month], ps = pm ? d.seo[pm] : undefined;
+  const pm = !fy && i > 0 ? d.months[i - 1] : undefined;
+  const m = metricsFor(d, month), p = pm ? d.metrics[pm] : undefined;
+  const sm = seoMonth(d, month);
+  const s = d.seo[sm], ps = pm ? d.seo[pm] : undefined;
   const er = engRate(m);
   const cpl = m?.actualSpend && m.leads ? m.actualSpend / m.leads : undefined;
   const pcpl = p?.actualSpend && p.leads ? p.actualSpend / p.leads : undefined;
@@ -91,6 +111,7 @@ function KCard({ c }: { c: Card }) {
 
 /** Why a brand needs attention in a month (same rules as the alert engine). */
 function watchList(d: MktDashboard, month: string): string[] {
+  if (month === FY) month = activeMonths(d).at(-1) ?? month;
   const i = d.months.indexOf(month);
   const m = d.metrics[month], p = i > 0 ? d.metrics[d.months[i - 1]] : undefined;
   const out: string[] = [];
@@ -162,7 +183,7 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
   const active = current ? activeMonths(current) : [...new Set(filled.flatMap(activeMonths))].sort();
   const latest = active.at(-1) ?? months[0];
   const [pick, setPick] = useState<string | undefined>(initialMonth);
-  const month = pick && months.includes(pick) ? pick : latest;
+  const month = pick === FY || (pick && months.includes(pick)) ? pick! : latest;
   const [view, setView] = useState<'mom' | 'month'>('mom');
 
   const sync = (b: string, m?: string) => {
@@ -207,11 +228,12 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
           <button disabled={mi <= 0} onClick={() => chooseMonth(months[mi - 1])} className="rounded-md border border-ink-700 px-2 py-1 text-sm text-gray-300 hover:border-ink-500 disabled:opacity-30" aria-label="Previous month">‹</button>
           <select value={month} onChange={(e) => chooseMonth(e.target.value)}
             className="rounded-md border border-ink-700 bg-ink-900 px-2 py-1.5 text-sm text-white focus:border-teal-400 focus:outline-none">
+            <option value={FY}>Full year (Apr–Mar) — annual summary</option>
             {months.map((m) => <option key={m} value={m}>{monthName(m, true)}{active.includes(m) ? '' : ' (no data yet)'}</option>)}
           </select>
           <button disabled={mi >= months.length - 1} onClick={() => chooseMonth(months[mi + 1])} className="rounded-md border border-ink-700 px-2 py-1 text-sm text-gray-300 hover:border-ink-500 disabled:opacity-30" aria-label="Next month">›</button>
         </div>
-        {current && (
+        {current && month !== FY && (
           <div className="ml-auto flex overflow-hidden rounded-md border border-ink-700 text-xs">
             <button onClick={() => setView('mom')} className={`px-3 py-1.5 ${view === 'mom' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>Month on month</button>
             <button onClick={() => setView('month')} className={`px-3 py-1.5 ${view === 'month' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>vs last month</button>
@@ -226,9 +248,10 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
 
 function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 'mom' | 'month' }) {
   const labels = d.months.map((m) => monthName(m));
-  const sel = d.months.indexOf(month);
-  const cols = view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
-  const hasData = activeMonths(d).includes(month);
+  const fyView = month === FY;
+  const sel = fyView ? d.months.indexOf(activeMonths(d).at(-1) ?? '') : d.months.indexOf(month);
+  const cols = fyView ? d.months.map((_, i) => i).filter((i) => i <= Math.max(sel, 0)) : view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
+  const hasData = fyView ? activeMonths(d).length > 0 : activeMonths(d).includes(month);
   const watch = hasData ? watchList(d, month) : [];
   const updated = d.settings.find(([k]) => /last updated/i.test(k))?.[1];
   const fy = d.settings.find(([k]) => /financial year/i.test(k))?.[1];
@@ -287,9 +310,9 @@ function AllBrands({ dashboards, month, onOpen }: { dashboards: MktDashboard[]; 
   return (
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {dashboards.map((d) => {
-        const has = activeMonths(d).includes(month);
-        const m = d.metrics[month];
-        const s = d.seo[month];
+        const has = month === FY ? activeMonths(d).length > 0 : activeMonths(d).includes(month);
+        const m = metricsFor(d, month);
+        const s = d.seo[seoMonth(d, month)];
         const watch = has ? watchList(d, month) : [];
         const er = engRate(m);
         const rows: [string, string][] = [
