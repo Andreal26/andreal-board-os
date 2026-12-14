@@ -31,8 +31,10 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
   const fy = fyStart(todayIst());
   let tasks = 0, logs = 0;
   for (const portal of portals) {
-    // Tasks: newest changes first, back to 60 days before the financial year.
-    const stopAt = Date.parse(`${addDays(fy, -60)}T00:00:00Z`);
+    // Tasks: newest changes first — back to 60 days before the financial year on the first run, then to 2 days before the last run.
+    const cur = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'ops_tasks_cursor'`);
+    const stopAt = cur ? Date.parse(cur.value) - 2 * 86400_000 : Date.parse(`${addDays(fy, -60)}T00:00:00Z`);
+    const startedAt = new Date().toISOString();
     for (let page = 1; page <= 150; page++) {
       const qs = new URLSearchParams({ page: String(page), per_page: '100', sort_by: 'DESC(last_modified_time)' });
       const body = await fetchJson(`${base}/api/v3/portal/${portal.id}/tasks?${qs}`, auth);
@@ -56,14 +58,23 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
       }
       if (old || !body?.page_info?.has_next_page) break;
     }
+    await query(`INSERT INTO app_settings (key, value) VALUES ('ops_tasks_cursor', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [startedAt]);
     // Time logs: the whole financial year the first time, then the last 45 days.
-    const have = await one<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ops_timelog`);
+    const have = await one<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ops_timelog WHERE day < $1`, [addDays(todayIst(), -45)]);
     const from = have && have.n > 0 ? addDays(todayIst(), -45) : fy;
     const to = todayIst();
     const agg = new Map<string, { pid: string; person: string; task: string; day: string; hours: number }>();
-    for (const type of ['task', 'general', 'issue']) {
-      for (let page = 1; page <= 300; page++) {
-        const qs = new URLSearchParams({ start_date: from, end_date: to, module: JSON.stringify({ type }), page: String(page), per_page: '100' });
+    // One calendar month per request: Zoho quietly returns only part of the logs for a long date range.
+    const windows: [string, string][] = [];
+    for (let a = from; a <= to;) {
+      const monthEnd = new Date(Date.UTC(Number(a.slice(0, 4)), Number(a.slice(5, 7)), 0)).toISOString().slice(0, 10);
+      const b = monthEnd < to ? monthEnd : to;
+      windows.push([a, b]);
+      a = addDays(b, 1);
+    }
+    for (const [wa, wb] of windows) for (const type of ['task', 'general', 'issue']) {
+      for (let page = 1; page <= 100; page++) {
+        const qs = new URLSearchParams({ start_date: wa, end_date: wb, module: JSON.stringify({ type }), page: String(page), per_page: '100' });
         let body: any;
         try { body = await fetchJson(`${base}/api/v3/portal/${portal.id}/timelogs?${qs}`, auth); } catch (e) { if (type === 'task') throw e; break; }
         for (const d of body?.time_logs ?? []) for (const l of d.log_details ?? []) {
@@ -72,9 +83,9 @@ export async function syncOpsProductivity(): Promise<{ tasks: number; logs: numb
           const task = type === 'task' ? str(l.module_detail?.id) : '';
           const day = str(l.date ?? d.date).slice(0, 10);
           const k = `${pid}|${task}|${day}`;
-          const cur = agg.get(k) ?? { pid, person, task, day, hours: 0 };
-          cur.hours += hrs(l.log_hour);
-          agg.set(k, cur);
+          const curL = agg.get(k) ?? { pid, person, task, day, hours: 0 };
+          curL.hours += hrs(l.log_hour);
+          agg.set(k, curL);
           logs++;
         }
         if (!body?.page_info?.has_next_page) break;
@@ -181,7 +192,7 @@ export async function productivity(p: ProdPeriod = 'mtd', today = todayIst()): P
     for (const k of ['available', 'assigned', 'completedEst', 'actualOnCompleted', 'logged'] as const) r[k] = Math.round(r[k] * 10) / 10;
     return r;
   };
-  const rows = [...people.values()].filter((r) => r.assigned > 0 || r.logged > 0 || r.completedEst > 0).map(finish)
+  const rows = [...people.values()].filter((r) => !/^unassigned/i.test(r.person) && (r.assigned > 0 || r.logged > 0 || r.completedEst > 0)).map(finish)
     .sort((a, b) => a.team.localeCompare(b.team) || a.person.localeCompare(b.person));
   const sum = (list: ProdRow[], person: string, team: string): ProdRow => finish({
     person, team, available: list.reduce((a, r) => a + r.available, 0), assigned: list.reduce((a, r) => a + r.assigned, 0),
