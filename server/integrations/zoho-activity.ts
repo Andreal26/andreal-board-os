@@ -17,16 +17,18 @@ export function fyStart(day: string) {
 }
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
-interface ModuleSpec { module: string; kind: 'call' | 'meeting'; fields: string; map: (r: any) => { day: string; person: string; nature?: string; detail?: string } }
+interface ModuleSpec { module: string; kind: 'call' | 'meeting'; fields: string; map: (r: any) => { day: string; person: string; nature?: string; detail?: string; skip?: boolean } }
 const MODULES: ModuleSpec[] = [
   {
     module: 'Calls', kind: 'call',
-    fields: 'Caller,Owner,Call_Start_Time,Created_Time,Call_Type,Call_Nature,Call_Result,Modified_Time',
+    fields: 'Caller,Owner,Call_Start_Time,Created_Time,Call_Type,Call_Nature,Call_Result,Outgoing_Call_Status,Modified_Time',
     map: (r) => ({
       day: String(r.Call_Start_Time || r.Created_Time || '').slice(0, 10),
       person: name(r.Caller) || name(r.Owner),
       nature: name(r.Call_Nature) || name(r.Call_Type) || undefined,
       detail: name(r.Call_Result) || undefined,
+      // Planned calls that were never made (Scheduled / Overdue / Cancelled) are not effort.
+      skip: ['scheduled', 'overdue', 'cancelled'].includes(String(r.Outgoing_Call_Status ?? '').toLowerCase()),
     }),
   },
   {
@@ -63,6 +65,7 @@ export async function syncCrmActivity(): Promise<number> {
         if (since && modified && Date.parse(modified) < Date.parse(since)) { reachedOld = true; break; }
         if (modified > newest) newest = modified;
         const m = spec.map(r);
+        if (m.skip) { await query(`DELETE FROM crm_activity WHERE id = $1`, [`${spec.kind}:${r.id}`]); continue; }
         if (!m.day || m.day < from || !m.person) continue;
         await query(
           `INSERT INTO crm_activity (id, kind, day, person, nature, detail, modified, synced_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now())

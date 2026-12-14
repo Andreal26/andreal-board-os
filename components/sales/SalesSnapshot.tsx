@@ -38,7 +38,7 @@ function Effort({ s }: { s: Snap }) {
     <section className="card card-pad">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-display text-sm font-bold uppercase tracking-wider text-teal-300">1 · Effort — calls and meetings vs target</h2>
-        <span className="text-[11px] text-gray-400">Running totals to {shortDate(s.ranges.ytd.to)} · WTD from {shortDate(s.ranges.wtd.from)} · YTD from {shortDate(s.ranges.ytd.from)} · Mon–Sat</span>
+        <span className="text-[11px] text-gray-400">Running totals to {shortDate(s.ranges.ytd.to)} · WTD from {shortDate(s.ranges.wtd.from)} · YTD from {shortDate(s.ranges.ytd.from)} · targets Mon–Fri, Saturday calls still count</span>
       </div>
       {s.effort.length === 0 ? <p className="text-sm text-gray-400">No calls or meetings synced yet — run Sync integrations in Settings.</p> : (
         <div className="overflow-x-auto">
