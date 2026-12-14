@@ -52,7 +52,7 @@ function dayStatus(v: string): 'Leave' | 'Half Day' | 'WFH' | 'OD' | 'Working' |
 
 interface Emp { key: string; data: RecordData }
 
-export function parseAttendance(values: string[][], today = todayIst()): { month: string; emps: Emp[]; elapsed: number } {
+export function parseAttendance(values: string[][], today = todayIst()): { month: string; emps: Emp[]; elapsed: number; lastFilled?: string | null } {
   const dateRow = values.findIndex((r) => r.some((c) => mdy(str(c))));
   const headRow = values.findIndex((r) => r.some((c) => /^total leave$/i.test(str(c))));
   if (dateRow < 0) return { month: '', emps: [], elapsed: 0 };
@@ -66,6 +66,10 @@ export function parseAttendance(values: string[][], today = todayIst()): { month
   const todayCol = dates.indexOf(today);
   // Working days so far this month (Mon–Sat up to today)
   const elapsed = dates.filter((d) => d && d <= today && new Date(`${d}T00:00:00Z`).getUTCDay() !== 0).length;
+
+  // Last date the HR team has marked anything for anyone (blank = not filled in yet).
+  const body = values.slice(Math.max(dateRow, headRow) + 1).filter((r) => str(r[2]) && !/^\d+$/.test(str(r[2])));
+  const lastFilled = dates.reduce<string | null>((acc, d, i) => (d && d <= today && body.some((r) => str(r[i]) !== '') && (!acc || d > acc) ? d : acc), null);
 
   const emps: Emp[] = [];
   for (const r of values.slice(Math.max(dateRow, headRow) + 1)) {
@@ -102,7 +106,7 @@ export function parseAttendance(values: string[][], today = todayIst()): { month
       },
     });
   }
-  return { month, emps, elapsed };
+  return { month, emps, elapsed, lastFilled };
 }
 
 /** Leave tracker: name + one column per month ("Leave Balance Left from November") → latest non-empty value. */
@@ -202,7 +206,9 @@ export async function syncHrSheets(): Promise<number> {
   const att = s.attendance?.picked?.[0];
   if (!att) throw new Error(`Attendance sheet: ${s.attendance?.error ?? 'no month tab found'}`);
   const today = todayIst();
-  const { emps, elapsed } = parseAttendance(att.values, today);
+  const { emps, elapsed, month: attMonth, lastFilled } = parseAttendance(att.values, today);
+  await query(`INSERT INTO app_settings (key, value) VALUES ('hr_attendance_filled', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify({ month: attMonth, lastFilled: lastFilled ?? null, checked: today })]);
   // Hours logged in Zoho Projects this month → utilisation (optional: skipped if Zoho Projects isn't connected with timesheet access)
   let logs: Map<string, PersonHours> | null = null;
   try { logs = await fetchTimeLogs(`${today.slice(0, 8)}01`, today); } catch (e) { console.warn('[hr-sheets] time logs:', e instanceof Error ? e.message : e); }
@@ -253,6 +259,9 @@ export async function syncHrSheets(): Promise<number> {
       [SOURCE, JSON.stringify([...seen])],
     );
   if (problems.length) console.warn('[hr-sheets]', problems.join(' | '));
+  // Team MIS scores for the HR card (optional)
+  try { const { refreshMisScores } = await import('@/server/mis-score'); await refreshMisScores(); }
+  catch (e) { console.warn('[hr-sheets] MIS scores:', e instanceof Error ? e.message : e); }
   return seen.size;
 }
 

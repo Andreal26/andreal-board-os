@@ -145,3 +145,28 @@ CREATE TABLE IF NOT EXISTS crm_activity (
   synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS crm_activity_day ON crm_activity (day);
+
+-- Zoho Projects: each person's estimated hours on each task (for Occupancy / Efficiency / Utilization)
+CREATE TABLE IF NOT EXISTS ops_task_work (
+  task_id    TEXT NOT NULL,
+  person_id  TEXT NOT NULL,                 -- Zoho Projects zpuid
+  person     TEXT NOT NULL,
+  task       TEXT,
+  project    TEXT,
+  est_hours  DOUBLE PRECISION NOT NULL DEFAULT 0,
+  start_day  TEXT,                          -- YYYY-MM-DD (India time)
+  end_day    TEXT,
+  done_day   TEXT,                          -- completed on
+  closed     BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (task_id, person_id)
+);
+-- Zoho Projects time logs, hours per person per task per day
+CREATE TABLE IF NOT EXISTS ops_timelog (
+  person_id TEXT NOT NULL,
+  person    TEXT NOT NULL,
+  task_id   TEXT NOT NULL DEFAULT '',
+  day       TEXT NOT NULL,
+  hours     DOUBLE PRECISION NOT NULL DEFAULT 0,
+  PRIMARY KEY (person_id, task_id, day)
+);
+CREATE INDEX IF NOT EXISTS ops_timelog_day ON ops_timelog (day);

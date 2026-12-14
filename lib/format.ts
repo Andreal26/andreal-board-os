@@ -20,7 +20,7 @@ export function fmt(v: number | null | undefined, unit: Unit | 'number' = 'numbe
     case 'currency': return inr(v, compact);
     case 'percent': return `${Number(v.toFixed(1))}%`;
     case 'days': return `${Math.round(v)} d`;
-    default: return inr0.format(v);
+    default: return Number.isInteger(v) ? inr0.format(v) : v.toLocaleString('en-IN', { maximumFractionDigits: 1 });
   }
 }
 

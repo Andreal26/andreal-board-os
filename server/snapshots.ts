@@ -1,6 +1,6 @@
 import { query } from '@/db/client';
 import { loadAll } from '@/server/records';
-import { computeAll } from '@/server/kpi-engine';
+import { computeAll, extraKpis } from '@/server/kpi-engine';
 import { type KpiValues } from '@/types';
 import { resolvePeriod, today } from '@/lib/periods';
 import { COMPANY_FILTER, type CompanyFilter } from '@/config/lists';
@@ -14,7 +14,7 @@ export async function takeSnapshot() {
   const p = resolvePeriod('MTD');
   for (const company of COMPANY_FILTER) {
     const data = await loadAll(company);
-    const metrics = computeAll(data, p);
+    const metrics = { ...computeAll(data, p), ...(company === 'All' ? await extraKpis() : {}) };
     await query(
       `INSERT INTO snapshots (snap_date, company, metrics) VALUES ($1, $2, $3::jsonb)
        ON CONFLICT (snap_date, company) DO UPDATE SET metrics = EXCLUDED.metrics, created_at = now()`,

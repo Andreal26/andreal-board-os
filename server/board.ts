@@ -2,7 +2,7 @@ import { query } from '@/db/client';
 import { loadAll } from '@/server/records';
 import { DEPT_KEYS, type DeptKey } from '@/config/departments';
 import { resolvePeriod, type Period } from '@/lib/periods';
-import { ceoQuestions, chartData, computeAll, deptHealth, loadTargets } from '@/server/kpi-engine';
+import { ceoQuestions, chartData, computeAll, deptHealth, extraKpis, loadTargets } from '@/server/kpi-engine';
 import { type BoardData as Data, type KpiValues, type Rag } from '@/types';
 import type { CompanyFilter } from '@/config/lists';
 
@@ -31,7 +31,7 @@ export async function getBoard(company: CompanyFilter, periodKey?: string | null
     loadTargets(company, period),
     query<DeptNote>(`SELECT * FROM dept_notes`),
   ]);
-  const kpis = computeAll(data, period);
+  const kpis = { ...computeAll(data, period), ...(await extraKpis()) };
   const health = Object.fromEntries(DEPT_KEYS.map((d) => [d, deptHealth(d, data, kpis, targets)])) as Board['health'];
   const notes = Object.fromEntries(noteRows.map((n) => [n.dept, n]));
   return { company, period, data, kpis, targets, health, notes, questions: ceoQuestions(kpis, targets, health), charts: chartData(data, period) };

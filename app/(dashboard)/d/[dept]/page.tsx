@@ -1,10 +1,13 @@
 import { notFound } from 'next/navigation';
+import { one } from '@/db/client';
 import { requireUser, scopeCompany, canViewDept, canEditDept, canManageTargets } from '@/server/auth';
 import { DEPARTMENTS, isDeptKey } from '@/config/departments';
 import { listRecords } from '@/server/records';
 import FilterBar from '@/components/layout/FilterBar';
 import RecordTable from '@/components/records/RecordTable';
 import OpsProjectTable from '@/components/records/OpsProjectTable';
+import Productivity from '@/components/ops/Productivity';
+import { productivity, PROD_PERIODS, type ProdPeriod } from '@/server/ops-productivity';
 import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
 import { getBoard } from '@/server/board';
@@ -13,7 +16,7 @@ import SalesSnapshot from '@/components/sales/SalesSnapshot';
 import { salesSnapshot } from '@/server/sales-snapshot';
 import { getMarketingDashboards } from '@/server/integrations/marketing-sheets';
 
-type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string }> };
+type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string; prod?: string }> };
 
 export default async function DeptPage({ params, searchParams }: Props) {
   const user = await requireUser();
@@ -56,9 +59,25 @@ export default async function DeptPage({ params, searchParams }: Props) {
     );
   }
   const records = await listRecords(dept, company);
+  const prodPer = (PROD_PERIODS.some((p) => p.key === sp.prod) ? sp.prod : 'mtd') as ProdPeriod;
+  const prod = dept === 'operations' && !sp.where && !sp.status ? { per: prodPer, data: await productivity(prodPer) } : null;
   const canEdit = canEditDept(user, dept);
   const kpiIds = DEPT_PAGE_KPIS[dept] ?? [];
   const board = kpiIds.length ? await getBoard(company) : null;
+  // HR: warn when the attendance sheet hasn't been filled up to the last working day (blank cells read as present).
+  let attWarn: string | null = null;
+  if (dept === 'hr') {
+    const r = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'hr_attendance_filled'`);
+    if (r) {
+      const a = JSON.parse(r.value) as { lastFilled: string | null; month: string };
+      let due = new Date(Date.now() + 5.5 * 3600_000 - 86400_000);
+      while (due.getUTCDay() === 0) due = new Date(due.getTime() - 86400_000);
+      const dueDay = due.toISOString().slice(0, 10);
+      const nice = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+      if (!a.lastFilled || a.lastFilled < dueDay)
+        attWarn = `The ${a.month} attendance sheet is filled only up to ${a.lastFilled ? nice(a.lastFilled) : 'no date yet'} — HR needs to update it to ${nice(dueDay)} (and daily after that). Until then attendance %, leave and "on leave today" can be wrong: unfilled days count as present.`;
+    }
+  }
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -79,6 +98,8 @@ export default async function DeptPage({ params, searchParams }: Props) {
           })}
         </div>
       )}
+      {attWarn && <div className="rounded-lg border border-rag-amber/50 bg-rag-amber/[0.08] px-4 py-3 text-sm text-amber-200">⚠ {attWarn}</div>}
+      {prod && <Productivity data={prod.data} period={prod.per} />}
       {dept === 'operations' ? (
         <OpsProjectTable key={sp.status ?? ''} rows={JSON.parse(JSON.stringify(records))} canEdit={canEdit} company={company} initialFilter={sp.status} />
       ) : (

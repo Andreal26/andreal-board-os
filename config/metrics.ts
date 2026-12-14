@@ -152,6 +152,14 @@ export const METRICS: Metric[] = [
     help: 'Revenue attributed to campaigns in the period.', compute: (d, p) => sum(d.marketing.filter((r) => inPeriod(r.startDate, p)), 'revenueInfluenced') },
 
   // ── HR
+  { id: 'hr_mis_score', label: 'MIS score', dept: 'hr', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Average Team MIS score of everyone scored in the latest month (from the Team MIS sheets).', compute: () => null },
+  { id: 'ops_occupancy', label: 'Occupancy (this month)', dept: 'operations', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Assigned task hours ÷ available working hours, all teams (Zoho Projects task estimates).', compute: () => null },
+  { id: 'ops_efficiency', label: 'Efficiency (this month)', dept: 'operations', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Estimated hours ÷ actual hours taken, on tasks completed this month.', compute: () => null },
+  { id: 'ops_utilization', label: 'Utilization (this month)', dept: 'operations', unit: 'percent', kind: 'stock', better: 'higher', agg: 'avg',
+    help: 'Estimated hours of tasks completed this month ÷ available working hours.', compute: () => null },
   { id: 'hr_headcount', label: 'Headcount', dept: 'hr', unit: 'count', kind: 'stock', better: 'higher', agg: 'avg',
     help: 'Active, probation and notice-period employees.', compute: (d) => d.hr.filter(hrActive).length },
   { id: 'hr_on_leave_today', label: 'On leave today', dept: 'hr', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
@@ -227,8 +235,8 @@ export const METRIC_BY_ID = Object.fromEntries(METRICS.map((m) => [m.id, m])) as
 export const EXECUTIVE_METRICS = [
   'ops_active_jobs', 'ops_delayed_jobs', 'ops_gross_contribution', 'ops_unbilled_delivered',
   'sales_open_pipeline', 'sales_weighted_pipeline', 'sales_won_value', 'sales_overdue_followups',
-  'mkt_spend', 'mkt_leads', 'mkt_cpl', 'mkt_mql',
-  'hr_headcount', 'hr_utilization', 'hr_people_cost', 'hr_attrition_risk',
+  'mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_traffic', 'mkt_seo_top10',
+  'hr_headcount', 'hr_mis_score', 'ops_utilization', 'hr_attrition_risk',
   'cash_collections', 'cash_net', 'cash_receivables_90', 'cash_gap_30',
   'rnd_active', 'rnd_revenue_potential', 'rnd_pilots', 'rnd_blocked',
 ];
@@ -236,12 +244,16 @@ export const EXECUTIVE_METRICS = [
 /** KPI strip at the top of each department's data page. */
 export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
   marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_followers', 'mkt_latest_traffic', 'mkt_seo_top10', 'mkt_watch'],
-  hr: ['hr_headcount', 'hr_on_leave_today', 'hr_utilization', 'hr_no_time_logged', 'hr_leaves_month', 'hr_low_leave'],
-  operations: ['ops_open_tasks', 'ops_tasks_due_today', 'ops_posting_not_done', 'ops_tasks_overdue', 'ops_delayed_jobs', 'ops_stale_jobs'],
+  hr: ['hr_headcount', 'hr_mis_score', 'hr_on_leave_today', 'hr_attendance', 'hr_leaves_month', 'hr_low_leave'],
+  operations: ['ops_occupancy', 'ops_efficiency', 'ops_utilization', 'ops_tasks_overdue', 'ops_posting_not_done', 'ops_delayed_jobs'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */
 export const KPI_LINKS: Record<string, string> = {
+  hr_mis_score: '/mis',
+  ops_occupancy: '/d/operations?prod=mtd',
+  ops_efficiency: '/d/operations?prod=mtd',
+  ops_utilization: '/d/operations?prod=mtd',
   hr_utilization: '/d/hr?where=timeLogged:Yes',
   hr_no_time_logged: '/d/hr?where=timeLogged:No',
   mkt_latest_reach: '/d/marketing?brand=all',
@@ -268,10 +280,10 @@ export const KPI_LINKS: Record<string, string> = {
 
 /** Three key KPIs per department (Department Summary). */
 export const DEPT_KEY_KPIS: Record<DeptKey, string[]> = {
-  operations: ['ops_delayed_jobs', 'ops_gross_contribution', 'ops_escalations'],
+  operations: ['ops_delayed_jobs', 'ops_utilization', 'ops_occupancy'],
   sales: ['sales_weighted_pipeline', 'sales_deals_won', 'sales_overdue_followups'],
-  marketing: ['mkt_leads', 'mkt_mql', 'mkt_cpl'],
-  hr: ['hr_utilization', 'hr_people_cost', 'hr_attrition_risk'],
+  marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_watch'],
+  hr: ['hr_headcount', 'hr_mis_score'],
   cashflow: ['cash_net', 'cash_receivables_90', 'cash_gap_30'],
   rnd: ['rnd_active', 'rnd_revenue_potential', 'rnd_pilots'],
 };

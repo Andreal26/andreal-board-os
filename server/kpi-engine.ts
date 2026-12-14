@@ -11,6 +11,18 @@ import type { BoardData as Data, CompanyFilter, DeptKey, KpiValues, Period, Rag,
  * loads targets, decides department health and answers the CEO control questions.
  */
 
+/** KPIs that come from outside the records (Zoho Projects productivity, Team MIS); merged into computeAll's values. */
+export async function extraKpis(): Promise<KpiValues> {
+  const out: KpiValues = {};
+  try {
+    const { productivity } = await import('@/server/ops-productivity');
+    const p = await productivity('mtd');
+    if (p.total) { out.ops_occupancy = p.total.occupancy; out.ops_efficiency = p.total.efficiency; out.ops_utilization = p.total.utilization; }
+  } catch { /* tables not ready yet */ }
+  try { const { getMisScores } = await import('@/server/mis-score'); const m = await getMisScores(); if (m?.score !== null && m?.score !== undefined) out.hr_mis_score = m.score; } catch { /* not computed yet */ }
+  return out;
+}
+
 export function computeAll(d: Data, p: Period): KpiValues {
   const out: KpiValues = {};
   for (const m of METRICS) {
@@ -94,22 +106,11 @@ export function deptHealth(dept: DeptKey, d: Data, k: KpiValues, t: KpiValues): 
       return { rag: 'Green', reason: 'Funnel moving within CPL' };
     }
     case 'hr': {
-      const u = k.hr_utilization;
-      const risk = k.hr_attrition_risk ?? 0;
-      if (u === null || u === undefined) {
-        // No billable-hours data (the HR sheets don't track it) → judge on attendance from the attendance sheet.
-        const a = k.hr_attendance;
-        if (a === null || a === undefined) return { rag: 'No data', reason: 'No utilisation or attendance data' };
-        const extra = k.hr_low_leave ?? 0;
-        if (a < R.hr.redAttendance) return { rag: 'Red', reason: `Attendance ${a}% this month` };
-        if (a < R.hr.amberAttendance) return { rag: 'Amber', reason: `Attendance ${a}% this month` };
-        if (risk > 0) return { rag: 'Amber', reason: `${risk} high attrition risk` };
-        return { rag: 'Green', reason: `Attendance ${a}%${extra ? ` · ${extra} with no leave left` : ''}` };
-      }
-      if (u < R.hr.redUtil) return { rag: 'Red', reason: `Utilisation ${u}%` };
-      if (u < R.hr.amberUtil) return { rag: 'Amber', reason: `Utilisation ${u}%` };
-      if (risk > 0) return { rag: 'Amber', reason: `${risk} high attrition risk` };
-      return { rag: 'Green', reason: `Utilisation ${u}%` };
+      // HR card: Headcount and MIS score only (utilisation now sits under Operations).
+      const head = k.hr_headcount ?? 0;
+      const mis = k.hr_mis_score;
+      if (mis === null || mis === undefined) return { rag: head ? 'Amber' : 'No data', reason: `Headcount ${head} · MIS score not available` };
+      return { rag: mis >= 75 ? 'Green' : mis >= 60 ? 'Amber' : 'Red', reason: `Headcount ${head} · MIS score ${mis}` };
     }
     case 'cashflow': {
       const net = k.cash_net ?? 0;
@@ -139,9 +140,7 @@ export function ceoQuestions(k: KpiValues, t: KpiValues, health: Record<DeptKey,
     { q: 'Are we creating enough revenue and pipeline?', status: worst(cmp('sales_weighted_pipeline'), cmp('sales_won_value'), health.sales.rag === 'Red' ? 'bad' : 'none') },
     { q: 'Are we collecting enough cash against expenses?', status: worst(cmp('cash_collections'), s(k.cash_net === null ? null : (k.cash_net ?? 0) >= 0), (k.cash_receivables_90 ?? 0) > 0 ? 'watch' : 'none') },
     { q: 'Are projects / jobs moving on time with acceptable contribution?', status: worst(s((k.ops_delayed_jobs ?? 0) === 0), cmp('ops_contribution_pct')) },
-    { q: 'Are people being utilised productively?', status: k.hr_utilization !== null && k.hr_utilization !== undefined
-      ? vsTarget(METRIC_BY_ID.hr_utilization, k.hr_utilization, t.hr_utilization ?? 75).status
-      : vsTarget(METRIC_BY_ID.hr_attendance, k.hr_attendance, t.hr_attendance ?? 90).status },
+    { q: 'Are people being utilised productively?', status: vsTarget(METRIC_BY_ID.ops_utilization, k.ops_utilization, t.ops_utilization ?? 75).status },
     { q: 'Which risks need CEO / Board intervention now?', status: reds.length ? ('bad' as Status) : ('good' as Status), detail: reds.length ? `Red: ${reds.join(', ')}` : 'No department in Red' },
   ];
 }

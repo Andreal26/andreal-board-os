@@ -352,6 +352,9 @@ export async function syncZohoProjects(): Promise<number> {
   }
   if (ids.length)
     await query(`DELETE FROM records WHERE dept = 'operations' AND source = $1 AND NOT (external_id IN (SELECT jsonb_array_elements_text($2::jsonb)))`, [SOURCE, JSON.stringify(ids)]);
+  // Task estimates + time logs for Occupancy / Efficiency / Utilization (a failure here doesn't stop the projects sync).
+  try { const { syncOpsProductivity } = await import('@/server/ops-productivity'); await syncOpsProductivity(); }
+  catch (e) { console.warn('[zoho-projects] productivity:', e instanceof Error ? e.message : e); }
   return ids.length;
 }
 
