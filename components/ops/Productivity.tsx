@@ -9,6 +9,8 @@ const tone = (v: number | null, kind: 'occ' | 'eff') => {
   const [g, a] = kind === 'eff' ? [100, 85] : [80, 60];
   return v >= g ? 'text-rag-green' : v >= a ? 'text-rag-amber' : 'text-rag-red';
 };
+/** The last Monday–Saturday on or before a date. */
+const lastWorkday = (s: string) => { let d = new Date(`${s}T00:00:00Z`); while (d.getUTCDay() === 0) d = new Date(d.getTime() - 86400_000); return d.toISOString().slice(0, 10); };
 const shortDate = (s: string) => new Date(`${s}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 function Row({ r, strong }: { r: ProdRow; strong?: boolean }) {
@@ -45,7 +47,7 @@ export default function Productivity({ data, period }: { data: { range: { from: 
         <b className="text-gray-300">Efficiency</b> = estimated hours ÷ actual hours taken (completed tasks) · <b className="text-gray-300">Utilization</b> = estimated hours of completed tasks ÷ available hours ·
         available = working days (Mon–Sat) × 8 h{period === 'mtd' ? ' minus leave' : ''}. Efficiency counts only completed tasks with time logged against them. From Zoho Projects task estimates and time logs.
       </p>
-      {data.total?.lastLog && data.total.lastLog < data.range.to && (
+      {data.total?.lastLog && data.total.lastLog < lastWorkday(data.range.to) && (
         <div className="rounded-lg border border-rag-amber/50 bg-rag-amber/[0.08] px-3 py-2 text-xs text-amber-200">⚠ No time has been logged in Zoho Projects after {shortDate(data.total.lastLog)} — figures after that date are incomplete until the team logs their hours.</div>
       )}
       {!data.total ? <p className="text-sm text-gray-400">No task estimates or time logs for this period yet.</p> : (
