@@ -145,6 +145,22 @@ CREATE TABLE IF NOT EXISTS crm_activity (
   synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS crm_activity_day ON crm_activity (day);
+ALTER TABLE crm_activity ADD COLUMN IF NOT EXISTS status TEXT; -- call status: Completed / Scheduled / Overdue / Cancelled
+
+-- Zoho CRM "Estimate to Job" (Andreal closings), read in full each sync
+CREATE TABLE IF NOT EXISTS crm_jobs (
+  id              TEXT PRIMARY KEY,
+  job_no          TEXT,
+  closing_date    TEXT,          -- YYYY-MM-DD (Closing Date)
+  amount          NUMERIC NOT NULL DEFAULT 0,  -- Closing Amount
+  client_type     TEXT,          -- Existing / Outbound / Inbound / Referral
+  department      TEXT,
+  prospector      TEXT,
+  account         TEXT,
+  pipeline_status TEXT,
+  owner           TEXT,
+  created         TEXT
+);
 
 -- Zoho Projects: each person's estimated hours on each task (for Occupancy / Efficiency / Utilization)
 CREATE TABLE IF NOT EXISTS ops_task_work (
@@ -160,6 +176,26 @@ CREATE TABLE IF NOT EXISTS ops_task_work (
   closed     BOOLEAN NOT NULL DEFAULT false,
   PRIMARY KEY (task_id, person_id)
 );
+ALTER TABLE ops_task_work ADD COLUMN IF NOT EXISTS est_kind TEXT; -- real | default (Zoho's 9 h/day fill-in) | placeholder (≤ 6 min) | none
+
+-- Zoho Projects tasks (every task, incl. unassigned) for postings and task search
+CREATE TABLE IF NOT EXISTS ops_tasks (
+  task_id   TEXT PRIMARY KEY,
+  project   TEXT,
+  tasklist  TEXT,
+  name      TEXT,
+  parent_id TEXT,
+  depth     INTEGER,
+  status    TEXT,
+  closed    BOOLEAN NOT NULL DEFAULT false,
+  start_day TEXT,
+  due_day   TEXT,
+  done_day  TEXT,
+  owners    TEXT,
+  modified  TEXT
+);
+CREATE INDEX IF NOT EXISTS ops_tasks_project ON ops_tasks (project);
+
 -- Zoho Projects time logs, hours per person per task per day
 CREATE TABLE IF NOT EXISTS ops_timelog (
   person_id TEXT NOT NULL,

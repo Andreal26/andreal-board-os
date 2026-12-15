@@ -3,7 +3,7 @@ import { upsertExternal } from '@/server/records';
 import { parseDate } from '@/lib/validation';
 import { fetchJson } from '@/server/integrations/shared';
 import { zohoAccessToken, zohoConnection } from '@/server/integrations/zoho-oauth';
-import { syncCrmActivity, syncCrmLeads } from '@/server/integrations/zoho-activity';
+import { syncCrmActivity, syncCrmLeads, syncCrmLeadsToday, syncEstimateToJob } from '@/server/integrations/zoho-activity';
 import { linkSalesTargetsToHr } from '@/server/sales-hr-link';
 
 /**
@@ -51,6 +51,9 @@ export function mapDeal(d: any) {
   const created = parseDate(d.Created_Time);
   return {
     company,
+    // Raw CRM values used by Sir's pipeline widget: WORK DONE FOR (ANDREAL / ANDERSON) and Financial Year (Pick_List_6)
+    workDoneFor: String(name(d[F.company]) || '').toUpperCase() || undefined,
+    financialYear: name(d.Pick_List_6) || undefined,
     opportunityId: String(d.id),
     leadDate: created ?? close ?? new Date().toISOString().slice(0, 10),
     prospectName: name(d.Account_Name) || d.Deal_Name || 'Unknown',
@@ -99,9 +102,9 @@ async function adoptImportedDeals() {
   );
 }
 
-const DEAL_FIELDS = 'Deal_Name,Account_Name,Amount,Stage,Closing_Date,Lead_Source,Type,Last_Activity_Time,Owner,Contact_Name,Created_Time,Probability,Deal_Status,Product,Prospector,WORK_DONE_FOR,WORK_STATUS,Reason_For_Loss__s,Modified_Time';
+const DEAL_FIELDS = 'Deal_Name,Account_Name,Amount,Stage,Closing_Date,Lead_Source,Type,Last_Activity_Time,Owner,Contact_Name,Created_Time,Probability,Deal_Status,Product,Prospector,WORK_DONE_FOR,WORK_STATUS,Pick_List_6,Reason_For_Loss__s,Modified_Time';
 
-export async function syncZoho(): Promise<number> {
+export async function syncZoho(opts: { intraday?: boolean } = {}): Promise<number> {
   const token = await accessToken();
   await adoptImportedDeals();
   const conn = await zohoConnection();
@@ -125,7 +128,8 @@ export async function syncZoho(): Promise<number> {
   }
   // Calls + meetings for the effort snapshot (a failure here doesn't stop the deals sync).
   try { await syncCrmActivity(); } catch (e) { console.warn('[zoho] calls/meetings:', e instanceof Error ? e.message : e); }
-  try { await syncCrmLeads(); } catch (e) { console.warn('[zoho] leads:', e instanceof Error ? e.message : e); }
+  try { if (opts.intraday) await syncCrmLeadsToday(); else await syncCrmLeads(); } catch (e) { console.warn('[zoho] leads:', e instanceof Error ? e.message : e); }
+  try { await syncEstimateToJob(); } catch (e) { console.warn('[zoho] estimate to job:', e instanceof Error ? e.message : e); }
   try { await linkSalesTargetsToHr(); } catch (e) { console.warn('[zoho] sales → HR:', e instanceof Error ? e.message : e); }
   return count;
 }

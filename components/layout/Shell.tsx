@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { Suspense } from 'react';
 import type { User } from '@/server/auth';
 import { canViewDept } from '@/server/auth';
 import { DEPARTMENTS, DEPT_KEYS } from '@/config/departments';
 import NavLink from '@/components/layout/NavLink';
 import MobileNav from '@/components/layout/MobileNav';
+import BackButton from '@/components/layout/BackButton';
 
 export default function Shell({ user, children }: { user: User; children: React.ReactNode }) {
   const depts = DEPT_KEYS.filter((d) => canViewDept(user, d));
@@ -49,7 +51,7 @@ export default function Shell({ user, children }: { user: User; children: React.
           user={{ name: user.name, role: user.role, company: user.company }}
           depts={[...depts.map((d) => ({ href: `/d/${d}`, label: DEPARTMENTS[d].name })), ...(canViewDept(user, 'hr') ? [{ href: '/mis', label: 'Team MIS' }] : [])]}
         />
-        <main className="mx-auto max-w-[1400px] p-3 sm:p-4 md:p-6">{children}</main>
+        <main className="mx-auto max-w-[1400px] p-3 sm:p-4 md:p-6"><Suspense fallback={null}><BackButton /></Suspense>{children}</main>
       </div>
     </div>
   );

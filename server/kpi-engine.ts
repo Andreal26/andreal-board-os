@@ -19,6 +19,7 @@ export async function extraKpis(): Promise<KpiValues> {
     const p = await productivity('mtd');
     if (p.total) { out.ops_occupancy = p.total.occupancy; out.ops_efficiency = p.total.efficiency; out.ops_utilization = p.total.utilization; }
   } catch { /* tables not ready yet */ }
+  try { const { postingSummary } = await import('@/server/ops-postings'); out.ops_posting_not_done = (await postingSummary()).pendingToday; } catch { /* tasks not synced yet */ }
   try { const { getMisScores } = await import('@/server/mis-score'); const m = await getMisScores(); if (m?.score !== null && m?.score !== undefined) out.hr_mis_score = m.score; } catch { /* not computed yet */ }
   return out;
 }

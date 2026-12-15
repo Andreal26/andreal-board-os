@@ -7,6 +7,9 @@ import FilterBar from '@/components/layout/FilterBar';
 import RecordTable from '@/components/records/RecordTable';
 import OpsProjectTable from '@/components/records/OpsProjectTable';
 import Productivity from '@/components/ops/Productivity';
+import Postings from '@/components/ops/Postings';
+import TaskSearch from '@/components/ops/TaskSearch';
+import { postingSummary, searchTasks } from '@/server/ops-postings';
 import { productivity, PROD_PERIODS, type ProdPeriod } from '@/server/ops-productivity';
 import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
@@ -16,7 +19,7 @@ import SalesSnapshot from '@/components/sales/SalesSnapshot';
 import { salesSnapshot } from '@/server/sales-snapshot';
 import { getMarketingDashboards } from '@/server/integrations/marketing-sheets';
 
-type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string; prod?: string }> };
+type Props = { params: Promise<{ dept: string }>; searchParams: Promise<{ company?: string; status?: string; where?: string; view?: string; brand?: string; month?: string; prod?: string; tq?: string; tp?: string }> };
 
 export default async function DeptPage({ params, searchParams }: Props) {
   const user = await requireUser();
@@ -27,14 +30,14 @@ export default async function DeptPage({ params, searchParams }: Props) {
   const company = scopeCompany(user, sp.company);
   const cfg = DEPARTMENTS[dept];
   if (dept === 'sales' && sp.view !== 'records' && !sp.where && !sp.status) {
-    const snap = await salesSnapshot();
+    const snap = await salesSnapshot(undefined, sp.month ?? null);
     return (
       <div className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-3xl">
             <div className="kicker">Department data</div>
             <h1 className="h-display mt-1 text-3xl">Sales — snapshot</h1>
-            <p className="mt-1 text-sm text-gray-400">Effort and results from Zoho CRM, WTD / MTD / YTD against target.</p>
+            <p className="mt-1 text-sm text-gray-400">Effort and results from Zoho CRM, WTD / MTD / YTD against target{snap.month ? '' : ', to today'}.</p>
           </div>
           <a href="/d/sales?view=records" className="text-xs text-gray-400 hover:text-teal-300">Deal list →</a>
         </div>
@@ -61,6 +64,9 @@ export default async function DeptPage({ params, searchParams }: Props) {
   const records = await listRecords(dept, company);
   const prodPer = (PROD_PERIODS.some((p) => p.key === sp.prod) ? sp.prod : 'mtd') as ProdPeriod;
   const prod = dept === 'operations' && !sp.where && !sp.status ? { per: prodPer, data: await productivity(prodPer) } : null;
+  const posts = prod ? await postingSummary().catch(() => null) : null;
+  const tq = (sp.tq ?? '').slice(0, 100), tp = (sp.tp ?? '').slice(0, 100);
+  const hits = prod && (tq || tp) ? await searchTasks(tq, tp).catch(() => []) : null;
   const canEdit = canEditDept(user, dept);
   const kpiIds = DEPT_PAGE_KPIS[dept] ?? [];
   const board = kpiIds.length ? await getBoard(company) : null;
@@ -99,7 +105,9 @@ export default async function DeptPage({ params, searchParams }: Props) {
         </div>
       )}
       {attWarn && <div className="rounded-lg border border-rag-amber/50 bg-rag-amber/[0.08] px-4 py-3 text-sm text-amber-200">⚠ {attWarn}</div>}
+      {posts && <Postings s={posts} />}
       {prod && <Productivity data={prod.data} period={prod.per} />}
+      {prod && <TaskSearch q={tq} project={tp} hits={hits} today={new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)} />}
       {dept === 'operations' ? (
         <OpsProjectTable key={sp.status ?? ''} rows={JSON.parse(JSON.stringify(records))} canEdit={canEdit} company={company} initialFilter={sp.status} />
       ) : (

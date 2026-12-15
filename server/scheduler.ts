@@ -53,6 +53,21 @@ async function runJob(job: JobDef['job']) {
 
 let running = false;
 
+/** Daytime CRM refresh every 2 hours (08:00–20:00 India time), so Sales WTD / MTD include today like the CRM dashboards. */
+async function crmIntraday(now: ReturnType<typeof nowIST>, states: Map<string, { updated_at: string; last_run_on: string | null }>) {
+  if (now.hh < 8 || now.hh > 20) return;
+  const last = states.get('crm_refresh');
+  if (last && Date.now() - Date.parse(last.updated_at) < 2 * 3600_000 - 5 * 60_000) return;
+  if (states.get('sync')?.last_run_on !== now.date) return; // the 06:00 full sync goes first
+  try {
+    const { syncZoho } = await import('@/server/integrations/zoho');
+    const n = await syncZoho({ intraday: true });
+    await recordJob('crm_refresh', 'ok', `CRM refreshed (${n} deals)`, false);
+  } catch (e) {
+    await recordJob('crm_refresh', 'error', e instanceof Error ? e.message : String(e), false);
+  }
+}
+
 export async function tick() {
   if (running) return;
   running = true;
@@ -73,6 +88,7 @@ export async function tick() {
         console.error(`[scheduler] ${def.job} failed — ${msg}`);
       }
     }
+    await crmIntraday(now, states);
   } finally {
     running = false;
   }

@@ -45,7 +45,8 @@ export default function Productivity({ data, period }: { data: { range: { from: 
       <p className="text-[11px] text-gray-400">
         {shortDate(data.range.from)} – {shortDate(data.range.to)} · <b className="text-gray-300">Occupancy</b> = assigned task hours ÷ available hours ·{' '}
         <b className="text-gray-300">Efficiency</b> = estimated hours ÷ actual hours taken (completed tasks) · <b className="text-gray-300">Utilization</b> = estimated hours of completed tasks ÷ available hours ·
-        available = working days (Mon–Sat) × 8 h{period === 'mtd' ? ' minus leave' : ''}. Efficiency counts only completed tasks with time logged against them. From Zoho Projects task estimates and time logs.
+        available = working days (Mon–Sat) × 8 h{period === 'mtd' ? ' minus leave' : ''}. Efficiency counts only completed tasks that have a real estimate and time logged against them — Zoho&apos;s automatic 9 h-per-day estimate (task set to &quot;1 day&quot; with no hours typed) and 1-minute placeholders are left out
+        {data.total ? <> (based on <b className="text-gray-300">{data.total.effTasks}</b> of {data.total.doneTasks} completed task assignments)</> : ''}. From Zoho Projects task estimates and time logs.
       </p>
       {data.total?.lastLog && data.total.lastLog < lastWorkday(data.range.to) && (
         <div className="rounded-lg border border-rag-amber/50 bg-rag-amber/[0.08] px-3 py-2 text-xs text-amber-200">⚠ No time has been logged in Zoho Projects after {shortDate(data.total.lastLog)} — figures after that date are incomplete until the team logs their hours.</div>
