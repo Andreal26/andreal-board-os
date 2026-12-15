@@ -124,7 +124,9 @@ export async function syncCrmLeads(): Promise<number> {
   const stageWorking: Record<string, number> = {};
   const createdByDay: Record<string, number> = {};
   let n = 0;
-  await crmEach('Leads', 'Lead_Status,Lead_Stage,Created_Time', (r) => {
+  // Web-form leads still waiting for approval are left out, as Zoho's own counts and dashboards do.
+  await crmEach('Leads', 'Lead_Status,Lead_Stage,Created_Time,$approval_state', (r) => {
+    if (r.$approval_state && r.$approval_state !== 'approved') return;
     const st = name(r.Lead_Status) || 'No status';
     byStatus[st] = (byStatus[st] ?? 0) + 1;
     const sg = name(r.Lead_Stage) || 'None';
@@ -165,9 +167,10 @@ export async function syncCrmLeadsToday(): Promise<number> {
   const sum = JSON.parse(row.value) as { createdByDay: Record<string, number>; [k: string]: unknown };
   const today = todayIst();
   let n = 0;
-  await crmEach('Leads', 'Created_Time', (r) => {
+  await crmEach('Leads', 'Created_Time,$approval_state', (r) => {
     // Zoho returns Created_Time in India time (+05:30), so the first 10 characters are the India day.
     if (String(r.Created_Time ?? '').slice(0, 10) < today) return false;
+    if (r.$approval_state && r.$approval_state !== 'approved') return;
     n++;
   }, 'Created_Time');
   sum.createdByDay[today] = n;
