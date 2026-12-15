@@ -127,7 +127,7 @@ export async function syncZoho(opts: { intraday?: boolean } = {}): Promise<numbe
     page++;
   }
   // Calls + meetings for the effort snapshot (a failure here doesn't stop the deals sync).
-  try { await syncCrmActivity(); } catch (e) { console.warn('[zoho] calls/meetings:', e instanceof Error ? e.message : e); }
+  try { await syncCrmActivity({ full: !opts.intraday }); } catch (e) { console.warn('[zoho] calls/meetings:', e instanceof Error ? e.message : e); }
   try { if (opts.intraday) await syncCrmLeadsToday(); else await syncCrmLeads(); } catch (e) { console.warn('[zoho] leads:', e instanceof Error ? e.message : e); }
   try { await syncEstimateToJob(); } catch (e) { console.warn('[zoho] estimate to job:', e instanceof Error ? e.message : e); }
   try { await linkSalesTargetsToHr(); } catch (e) { console.warn('[zoho] sales → HR:', e instanceof Error ? e.message : e); }

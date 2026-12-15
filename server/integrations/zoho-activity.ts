@@ -31,11 +31,18 @@ export async function crmEach(module: string, fields: string, onRow: (r: any) =>
   const conn = await zohoConnection('crm');
   const auth = { headers: { Authorization: `Zoho-oauthtoken ${token}` } };
   let pageToken: string | null = null;
+  // Moving from page numbers to page tokens can repeat a few records at the seam: each record is passed on once.
+  const seen = new Set<string>();
   for (let page = 1; page <= 1000; page++) {
     const qs = new URLSearchParams({ fields, per_page: '200', sort_by: sort, sort_order: 'desc' });
     if (pageToken) qs.set('page_token', pageToken); else qs.set('page', String(page));
     const body = await fetchJson(`${conn.apiUrl}/crm/v6/${module}?${qs}`, auth);
-    for (const r of body?.data ?? []) if ((await onRow(r)) === false) return;
+    for (const r of body?.data ?? []) {
+      const id = String(r.id ?? '');
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      if ((await onRow(r)) === false) return;
+    }
     if (!body?.info?.more_records) return;
     pageToken = body.info.next_page_token ?? null;
     if (!pageToken && page >= 10) return; // no token and past the 2,000-record page limit
@@ -67,10 +74,15 @@ const MODULES: ModuleSpec[] = [
   },
 ];
 
-export async function syncCrmActivity(): Promise<number> {
+/**
+ * Daytime runs read only what changed since the last run. The morning run (full) re-reads the whole year and removes
+ * calls / meetings that were deleted in the CRM, so totals keep matching the CRM's own counts.
+ */
+export async function syncCrmActivity(opts: { full?: boolean } = {}): Promise<number> {
   const from = fyStart(todayIst());
   const ver = await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = 'crm_activity_version'`);
-  const full = ver?.value !== ACTIVITY_VERSION;
+  const full = opts.full || ver?.value !== ACTIVITY_VERSION;
+  const seenIds = new Set<string>();
   const cursorRow = full ? null : await one<{ value: string }>(`SELECT value FROM app_settings WHERE key = $1`, [CURSOR]);
   // Re-read two days before the last change seen, to catch late edits.
   const since = cursorRow ? Date.parse(cursorRow.value) - 2 * 86400_000 : null;
@@ -82,6 +94,7 @@ export async function syncCrmActivity(): Promise<number> {
       if (since && modified && Date.parse(modified) < since) return false;
       if (modified > newest) newest = modified;
       const m = spec.map(r);
+      seenIds.add(`${spec.kind}:${r.id}`);
       if (!m.day || m.day < from || !m.person) return;
       await query(
         `INSERT INTO crm_activity (id, kind, day, person, nature, detail, status, modified, synced_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
@@ -93,6 +106,11 @@ export async function syncCrmActivity(): Promise<number> {
     });
   }
   await query(`DELETE FROM crm_activity WHERE day < $1`, [from]);
+  if (full && seenIds.size > 0) {
+    // Records no longer in the CRM (deleted) go too.
+    const ids = (await query<{ id: string }>(`SELECT id FROM crm_activity`)).map((r) => r.id).filter((id) => !seenIds.has(id));
+    for (const id of ids) await query(`DELETE FROM crm_activity WHERE id = $1`, [id]);
+  }
   if (newest) await query(`INSERT INTO app_settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [CURSOR, newest]);
   await query(`INSERT INTO app_settings (key, value) VALUES ('crm_activity_version', $1) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`, [ACTIVITY_VERSION]);
   return count;
