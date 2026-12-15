@@ -60,7 +60,7 @@ function Effort({ s }: { s: Snap }) {
                 <tr key={r.person} className="border-b border-ink-800">
                   <td className="px-2 py-1.5 text-left text-gray-100">
                     {r.person}
-                    <div className="text-[11px] text-gray-400">{r.targets.calls || r.targets.meetings ? `Target ${r.targets.calls ?? 0} calls · ${r.targets.meetings ?? 0} meetings / day (Mon–Fri)` : 'No target set'}</div>
+                    <div className="text-[11px] text-gray-400">{r.person.startsWith('Earlier') ? 'No calls in the last 60 days' : r.targets.calls || r.targets.meetings ? `Target ${r.targets.calls ?? 0} calls · ${r.targets.meetings ?? 0} meetings / day (Mon–Fri)` : 'No target set'}</div>
                   </td>
                   {COLS.map((c) => <td key={`c${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.calls[c.key]} /></td>)}
                   {COLS.map((c) => <td key={`m${c.key}`} className={`${TD} ${c.key === 'yday' ? 'border-l border-ink-800' : ''}`}><Num c={r.meetings[c.key]} /></td>)}

@@ -148,10 +148,15 @@ export async function salesSnapshot(today = todayIst(), month: string | null = n
   }
   for (const name of Object.keys(targets.effort)) if (!people.has(name)) people.set(name, { first: ranges.mtd.from, recent: true });
   const effort: EffortRow[] = [];
+  // People with no activity in the last 60 days and no target are added up in one "Earlier callers" row,
+  // so the Team total still equals the CRM's total.
+  const earlier = [...people.entries()].filter(([p, i]) => !i.recent && !targets.effort[p]).map(([p]) => p);
+  if (earlier.length) people.set(`Earlier callers (${earlier.join(', ')})`, { first: ranges.ytd.from, recent: true });
   for (const [person, info] of people) {
     if (!info.recent && !targets.effort[person]) continue;
+    const group = person.startsWith('Earlier callers') ? new Set(earlier) : null;
     const t = targets.effort[person] ?? {};
-    const mine = acts.filter((a) => a.person === person);
+    const mine = acts.filter((a) => (group ? group.has(a.person) : a.person === person));
     const row: EffortRow = { person, targets: t, calls: {} as Record<PeriodKey, Cell>, meetings: {} as Record<PeriodKey, Cell> };
     for (const { key } of PERIODS) {
       const r = ranges[key];
@@ -164,7 +169,8 @@ export async function salesSnapshot(today = todayIst(), month: string | null = n
     }
     effort.push(row);
   }
-  effort.sort((a, b) => b.calls.mtd.actual + b.meetings.mtd.actual * 10 - (a.calls.mtd.actual + a.meetings.mtd.actual * 10));
+  effort.sort((a, b) => Number(a.person.startsWith('Earlier')) - Number(b.person.startsWith('Earlier'))
+    || b.calls.mtd.actual + b.meetings.mtd.actual * 10 - (a.calls.mtd.actual + a.meetings.mtd.actual * 10));
 
   // Results, from the Zoho deals
   const all = (await loadAll('All')).sales;
