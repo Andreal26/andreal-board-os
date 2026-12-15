@@ -128,6 +128,8 @@ const cell = (actual: number, target: number | null): Cell => ({ actual, target,
 const n0 = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 
+/** CRM spelling → one name. */
+export const PERSON_ALIASES: Record<string, string> = { Amiyo: 'Amiya' };
 const fyLabel = (start: string) => `${start.slice(0, 4)}-${Number(start.slice(0, 4)) + 1}`;
 const EXCLUDED_DEPTS = ['Direct Bill', 'Campaign', 'Direct Purchase', 'Reimbursement'];
 
@@ -139,6 +141,8 @@ export async function salesSnapshot(today = todayIst(), month: string | null = n
   // Effort
   const acts = await query<{ kind: string; day: string; person: string; nature: string | null }>(
     `SELECT kind, day, person, nature FROM crm_activity WHERE day >= $1 AND day <= $2`, [ranges.ytd.from, ranges.ytd.to]);
+  // The same person spelled differently in the CRM's Caller / Meeting-generated-by picklists.
+  for (const a of acts) a.person = PERSON_ALIASES[a.person] ?? a.person;
   const people = new Map<string, { first: string; recent: boolean }>();
   for (const a of acts) {
     const p = people.get(a.person) ?? { first: a.day, recent: false };
