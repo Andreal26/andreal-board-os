@@ -18,7 +18,14 @@ export type PeriodKey = 'yday' | 'wtd' | 'mtd' | 'ytd';
 export const PERIODS: { key: PeriodKey; label: string }[] = [
   { key: 'yday', label: 'Last working day' }, { key: 'wtd', label: 'WTD' }, { key: 'mtd', label: 'MTD' }, { key: 'ytd', label: 'YTD' },
 ];
-export interface EffortTargets { [person: string]: { calls?: number; meetings?: number } }
+/**
+ * Per person: daily targets (Mon–Fri) plus optional monthly and annual targets.
+ * Last day / WTD use the daily target × working days. MTD uses the monthly target when set (else daily × working days so far),
+ * YTD the annual target when set (else daily × working days so far).
+ */
+export interface EffortTarget { calls?: number; meetings?: number; callsMonth?: number; meetingsMonth?: number; callsYear?: number; meetingsYear?: number }
+export interface EffortTargets { [person: string]: EffortTarget }
+export const TARGET_FIELDS = ['calls', 'meetings', 'callsMonth', 'meetingsMonth', 'callsYear', 'meetingsYear'] as const;
 export interface SalesTargets {
   effort: EffortTargets;
   /** Per company, per month. */
@@ -120,6 +127,8 @@ export interface SalesSnapshot {
   effort: EffortRow[];
   companies: CompanyBlock[];
   targets: SalesTargets;
+  /** Mon–Fri working days in the month and financial year shown (to suggest monthly / annual targets from daily ones). */
+  workDays: { month: number; year: number };
   activityRows: number;
   leads: LeadsSummary | null;
 }
@@ -168,8 +177,10 @@ export async function salesSnapshot(today = todayIst(), month: string | null = n
       const days = from <= r.to ? targetDays(from, r.to) : 0;
       const calls = mine.filter((a) => a.kind === 'call' && a.day >= r.from && a.day <= r.to).length;
       const meetings = mine.filter((a) => a.kind === 'meeting' && !/failed/i.test(a.nature ?? '') && a.day >= r.from && a.day <= r.to).length;
-      row.calls[key] = cell(calls, t.calls ? t.calls * days : null);
-      row.meetings[key] = cell(meetings, t.meetings ? t.meetings * days : null);
+      const tgt = (daily?: number, month?: number, year?: number) =>
+        key === 'mtd' && month ? month : key === 'ytd' && year ? year : daily ? daily * days : null;
+      row.calls[key] = cell(calls, tgt(t.calls, t.callsMonth, t.callsYear));
+      row.meetings[key] = cell(meetings, tgt(t.meetings, t.meetingsMonth, t.meetingsYear));
     }
     effort.push(row);
   }
@@ -252,5 +263,7 @@ export async function salesSnapshot(today = todayIst(), month: string | null = n
   }
   const mrows = await query<{ m: string }>(`SELECT DISTINCT substr(day, 1, 7) AS m FROM crm_activity ORDER BY m DESC`);
   const months = mrows.map((r) => r.m).filter((m) => m < today.slice(0, 7));
-  return { today, month, months, ranges, effort, companies, targets, activityRows: acts.length, leads };
+  const fy = fyStart(ranges.ytd.to);
+  const workDays = { month: targetDays(ranges.mtd.from, monthEnd(ranges.mtd.from.slice(0, 7))), year: targetDays(fy, `${Number(fy.slice(0, 4)) + 1}-03-31`) };
+  return { today, month, months, ranges, effort, companies, targets, workDays, activityRows: acts.length, leads };
 }
