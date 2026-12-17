@@ -29,6 +29,18 @@ const DEFAULT_SHEETS = [
   '13J3_ieCRU63vE9sbNwFfck-HaMQ8qy82V8QTCe_jj4w',
   '1A8smvakYnu42bTwdQhCmYi_K8UM0o7xXbmRcSM1xARY',
   '1uyL6fd1TPAuZ8wvRbMnGRx9115HP0p5oD07RNl0nakM',
+  // Added 17 Dec 2026: IGMHS Barasat, IGMHS Dumdum, Calcutta New School Society, Ziel Classes, Jalan Food Products,
+  // Aurezza Living, Aureon Capital, Narula Public School, Andreal, Anderson Technology
+  '1rxxqyxA2gyL70yRyb7VEiVv2pZHIog4ZY0XY-3m3ZTA',
+  '1q2a14Y6jBjDc5qXFhtljj_Pv10-R5QSGuV-08wm42tQ',
+  '1eIvffoZZ9eQyuPEw0bsCd_vnbkPBOOYKMQlBOtnqldg',
+  '19lx9JtOwlZNlO1FudoWYRAZmVdIZFj04q4ITdZE5hjc',
+  '16kruXvGwcTUx80V9k-bnjBP96TVjDblJH-_Vs8vw85U',
+  '18AkVjCpVtXMMgjmBBITbGcaaQCpe-eTeX4mTwxuWobo',
+  '1v8CQ7rCNOSptOet_Efmi1a54_AqsZFFP7EmatEl_3GI',
+  '1O6lGg7I3ZwcsrxPr_gbFGCnXKiKVn3LGM4UWUKVOnqM',
+  '18zX4gS7rMWEl1zR2ZF3lYuBuI9rR7h_Rb9TLeSHJnc4',
+  '1_IeJU5mslvQBFA6lLObW3z_Q9QJPV0FQjLE-dCHo57Y',
 ];
 export const marketingSheetIds = () =>
   [...new Set([...DEFAULT_SHEETS, ...(process.env.MARKETING_SHEET_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)])];
