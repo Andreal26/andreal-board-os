@@ -4,17 +4,18 @@ import { fetchJson } from '@/server/integrations/shared';
 import type { RecordData } from '@/types';
 
 /**
- * Google Sheets "Andreal Accounts 26-27" → Cashflow tab. One row per invoice line of the "Invoice Responses" tab.
+ * Google Sheets "Andreal Accounts 26-27" → Cashflow / Accounts. Three tabs, each serving one purpose:
+ *   • Payment Response        → collections (money actually received), one row per payment: date, amount, bank, account
+ *   • Current Yr Payment Dues → this financial year's receivables still owed, one row per unpaid invoice (+ ageing)
+ *   • Outstanding             → previous years' dues still owed (all treated as 90+), one row per old invoice
+ * Company split is by Account: ATPL = Anderson Technology; AIPL / ANDREAL / GGPL / GCPL / OTHERS = Andreal.
  *
- * Transport: a small Google Apps Script web app inside the accounts sheet (see docs/apps-script/accounts-sheet.gs)
- * returns the tab as JSON when called with its secret token. The admin pastes that link once in
- * Settings → Integrations (stored in the database), or sets ACCOUNTS_SHEET_URL. No Google Cloud project needed.
- *
- * Figures: "Bill Amount with GST" = invoice raised / collection due; "Remarks (Billing wise payment recv)" = amount
- * received (the trusted payment figure). Pending = due − received, aged by invoice date into 0–30/31–60/61–90/90+.
+ * Transport: the "Board OS link" Apps Script web app inside the accounts sheet, called with feed=accounts
+ * (see docs/apps-script/accounts-sheet.gs — returns each tab's header + every data row). Read-only.
  */
 const SOURCE = 'sheets';
 const SETTING = 'accounts_sheet_url';
+const TABS = { pay: 'Payment Response', due: 'Current Yr Payment Dues', old: 'Outstanding' } as const;
 
 export async function accountsSheetConnection() {
   const env = process.env.ACCOUNTS_SHEET_URL || null;
@@ -65,82 +66,128 @@ export function isoDate(v: unknown): string | undefined {
 const todayIst = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10);
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 
-/** Billing accounts: ATPL = Anderson Technology; AIPL / ANDREAL / GGPL / GCPL / OTHERS are Andreal's books. */
-function companyOf(acct: string): 'Andreal' | 'Anderson' {
-  const anderson = (process.env.ACCOUNTS_ANDERSON_ACCOUNTS || 'ATPL').split(',').map((s) => s.trim().toUpperCase());
-  return anderson.includes(acct.toUpperCase()) ? 'Anderson' : 'Andreal';
+/** Billing accounts: ATPL = Anderson Technology; everything else (AIPL / ANDREAL / GGPL / GCPL / OTHERS) is Andreal. */
+export function companyOf(acct: string): 'Andreal' | 'Anderson' {
+  const anderson = (process.env.ACCOUNTS_ANDERSON_ACCOUNTS || 'ATPL,ANDERSON').split(',').map((s) => s.trim().toUpperCase());
+  const a = acct.toUpperCase();
+  return anderson.some((x) => x && a.includes(x)) ? 'Anderson' : 'Andreal';
 }
 
-const riskFor = (pending: number, age: number) => (pending <= 0 ? 'Low' : age > 90 ? 'High' : age > 60 ? 'Medium' : 'Low');
+const riskFor = (age: number) => (age > 90 ? 'High' : age > 60 ? 'Medium' : 'Low');
+type Row = Record<string, unknown>;
+const toObjects = (tab: { header?: string[]; rows?: unknown[][] } | undefined): Row[] =>
+  (tab?.rows ?? []).map((r) => Object.fromEntries((tab!.header ?? []).map((h, i) => [h, r[i]])));
 
-export function mapInvoiceRow(row: Record<string, unknown>, today = todayIst()): RecordData | null {
-  const job = str(row['Job Number']);
-  const invoiceNo = str(row['Invoice No']);
-  if (!job && !invoiceNo) return null;
-  const bill = num(row['Bill Amount with GST']) ?? 0;
-  const received = num(row['Remarks (Billing wise payment recv)']) ?? 0;
-  const billed = str(row['Billing Status']).toLowerCase() !== 'non billed';
-  const date = isoDate(row['Invoice date']) || isoDate(row['Date']);
-  const acct = str(row['Billing Account']);
-  const pending = Math.max(0, bill - received);
-  const age = date ? Math.max(0, daysBetween(date, today)) : 0;
-  const bucket = (lo: number, hi: number) => (billed && pending > 0 && age >= lo && age <= hi ? pending : 0);
-  const risk = riskFor(billed ? pending : 0, age);
-  const notesParts = [
-    `From Accounts sheet (Invoice Responses), job ${job || '—'}`,
-    str(row["Client's Name (Billing name)"]) && `billed to ${str(row["Client's Name (Billing name)"])}`,
-    acct && `account ${acct}`,
-    str(row['Department']) && `dept ${str(row['Department'])}`,
-    str(row['Product']) && `product ${str(row['Product'])}`,
-    !billed && 'not billed yet',
-    received > bill + 1 && `received exceeds bill by ₹${Math.round(received - bill).toLocaleString('en-IN')} (check allocation)`,
-  ].filter(Boolean);
+/** Payment Response → one Collection record per payment received. */
+export function mapPayment(row: Row): RecordData | null {
+  const amount = num(row['Total Payment Received']) ?? num(row['Payment Amount']) ?? 0;
+  const date = isoDate(row['Date']) || isoDate(row['Timestamp']);
+  if (!amount || !date) return null;
+  const acct = str(row['Account']);
   return {
     company: companyOf(acct),
     entryDate: date,
     type: 'Collection',
-    party: str(row['Client name']) || str(row["Client's Name (Billing name)"]) || 'Unknown client',
-    invoiceNo: invoiceNo || undefined,
-    category: 'Client Receipt',
-    collectionsDue: billed ? bill : 0,
-    actualCollections: received,
-    invoiceRaised: billed ? bill : 0,
-    invoicePending: billed ? pending : 0,
-    unbilledWip: billed ? 0 : pending,
-    rec0_30: bucket(0, 30),
-    rec31_60: bucket(31, 60),
-    rec61_90: bucket(61, 90),
-    rec90plus: billed && pending > 0 && age > 90 ? pending : 0,
-    collectionPriority: risk,
-    riskLevel: risk,
+    party: str(row['Client name']) || str(row["Client's Name (If Change)"]) || 'Unknown client',
+    invoiceNo: str(row['Invoice No']) || undefined,
+    category: 'Client receipt',
+    actualCollections: amount,
+    collectionsDue: amount, // collected also counts toward the denominator of collection efficiency
+    bank: str(row['Payment Received In Bank']) || undefined,
+    account: acct || undefined,
     actionOwner: str(row['Client Servicing']) || undefined,
-    notes: notesParts.join('; '),
+    notes: `Payment received ${date}${acct ? ` · ${acct}` : ''}${str(row['Payment Type']) ? ` · ${str(row['Payment Type'])}` : ''}`,
+  };
+}
+
+/** Current Yr Payment Dues → one Receivable record per unpaid current-year invoice, aged into buckets. */
+export function mapCurrentDue(row: Row, today = todayIst()): RecordData | null {
+  const pending = num(row['Total Payment Dues']) ?? ((num(row['Payment Dues']) ?? 0) + (num(row['GST Dues']) ?? 0));
+  if (!pending || pending <= 0) return null;
+  const date = isoDate(row['Invoice Date']) || isoDate(row['Order Date']);
+  const acct = str(row['Account']);
+  const age = date ? Math.max(0, daysBetween(date, today)) : 0;
+  const b = (lo: number, hi: number) => (age >= lo && age <= hi ? pending : 0);
+  return {
+    company: companyOf(acct),
+    entryDate: date,
+    type: 'Receivable',
+    party: str(row['Client']) || 'Unknown client',
+    invoiceNo: str(row['Last Invoice No']) || undefined,
+    category: 'Current-year due',
+    invoiceRaised: pending,
+    invoicePending: pending,
+    collectionsDue: pending,
+    rec0_30: b(0, 30),
+    rec31_60: b(31, 60),
+    rec61_90: b(61, 90),
+    rec90plus: age > 90 ? pending : 0,
+    collectionPriority: riskFor(age),
+    riskLevel: riskFor(age),
+    actionOwner: str(row['Client Servicing']) || undefined,
+    notes: `Current-year due${date ? ` · invoice ${date} (${age} days)` : ''}${acct ? ` · ${acct}` : ''}`,
+  };
+}
+
+/** Outstanding → one Receivable record per previous-year unpaid invoice (all treated as 90+). */
+export function mapOldDue(row: Row): RecordData | null {
+  const pending = num(row['Payment Dues']) ?? Math.max(0, (num(row['DR']) ?? 0) - (num(row['CR']) ?? 0) - (num(row['Payment Received']) ?? 0));
+  if (!pending || pending <= 0) return null;
+  const acct = str(row['Account']);
+  return {
+    company: companyOf(acct),
+    type: 'Receivable (previous years)',
+    party: str(row['Client']) || 'Unknown client',
+    invoiceNo: str(row['Invoice  for']) || str(row['Invoice for']) || undefined,
+    category: 'Previous-year due',
+    invoiceRaised: pending,
+    invoicePending: pending,
+    collectionsDue: pending,
+    rec90plus: pending,
+    collectionPriority: 'High',
+    riskLevel: 'High',
+    actionOwner: str(row['Client Servicing']) || undefined,
+    notes: `Previous-year outstanding${acct ? ` · ${acct}` : ''}${str(row['Job No']) ? ` · job ${str(row['Job No'])}` : ''}`,
   };
 }
 
 export async function syncAccountsSheet(): Promise<number> {
   const { url } = await accountsSheetConnection();
   if (!url) throw new Error('Accounts sheet link not set');
-  const body: any = await fetchJson(url, { redirect: 'follow' });
+  const u = new URL(url);
+  u.searchParams.set('feed', 'accounts');
+  u.searchParams.set('tabs', JSON.stringify(Object.values(TABS)));
+  const body: any = await fetchJson(u.toString(), { redirect: 'follow' });
   if (body?.error) throw new Error(`Apps Script: ${body.error}`);
-  const header: string[] = body.header ?? [];
-  const rows: unknown[][] = body.rows ?? [];
-  if (!header.includes('Invoice No') || !header.includes('Bill Amount with GST')) throw new Error('Unexpected sheet columns — is this the Invoice Responses tab?');
-  const today = todayIst();
-  const seen = new Map<string, number>();
+  if (!body?.tabs) throw new Error('Update the accounts Apps Script to the latest docs/apps-script/accounts-sheet.gs and redeploy it (Manage deployments → Edit → New version). Board OS now reads the Payment Response, Current Yr Payment Dues and Outstanding tabs.');
+  for (const [key, name] of Object.entries(TABS)) {
+    const t = body.tabs[name];
+    if (!t || t.error) throw new Error(`Tab "${name}": ${t?.error ?? 'missing'} — check it exists in the accounts sheet.`);
+    void key;
+  }
+
   const ids: string[] = [];
-  for (const r of rows) {
-    const obj = Object.fromEntries(header.map((h, i) => [h, r[i]]));
-    const data = mapInvoiceRow(obj, today);
-    if (!data) continue;
-    const base = `inv:${str(obj['Invoice No']) || 'none'}:${str(obj['Job Number'])}`;
+  const add = async (data: RecordData | null, base: string, seen: Map<string, number>) => {
+    if (!data) return;
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     const id = n === 1 ? base : `${base}#${n}`;
     ids.push(id);
     await upsertExternal('cashflow', SOURCE, id, Object.fromEntries(Object.entries(data).filter(([, v]) => v !== undefined)) as RecordData);
-  }
-  // Lines deleted from the sheet are removed here too (only when the sheet returned data).
+  };
+
+  const today = todayIst();
+  const seenPay = new Map<string, number>();
+  for (const r of toObjects(body.tabs[TABS.pay]))
+    await add(mapPayment(r), `pay:${str(r['Invoice No']) || 'none'}:${isoDate(r['Date']) || ''}`, seenPay);
+  const seenDue = new Map<string, number>();
+  for (const r of toObjects(body.tabs[TABS.due]))
+    await add(mapCurrentDue(r, today), `due:${str(r['Last Invoice No']) || 'none'}:${str(r['Job Number']) || ''}`, seenDue);
+  const seenOld = new Map<string, number>();
+  for (const r of toObjects(body.tabs[TABS.old]))
+    await add(mapOldDue(r), `old:${str(r['Job No']) || 'none'}:${str(r['Invoice  for'] ?? r['Invoice for']) || ''}`, seenOld);
+
+  // Rows removed from the sheet are deleted here too (only when the sheet returned data).
   if (ids.length)
     await query(`DELETE FROM records WHERE dept = 'cashflow' AND source = $1 AND NOT (external_id IN (SELECT jsonb_array_elements_text($2::jsonb)))`, [SOURCE, JSON.stringify(ids)]);
   return ids.length;

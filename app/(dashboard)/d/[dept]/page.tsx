@@ -15,6 +15,8 @@ import KpiCard from '@/components/dashboard/KpiCard';
 import { DEPT_PAGE_KPIS, KPI_LINKS } from '@/config/metrics';
 import { getBoard } from '@/server/board';
 import MarketingBoard from '@/components/marketing/MarketingBoard';
+import CashflowBoard from '@/components/cashflow/CashflowBoard';
+import { cashflowSummary } from '@/server/cashflow';
 import SalesSnapshot from '@/components/sales/SalesSnapshot';
 import { salesSnapshot } from '@/server/sales-snapshot';
 import { getMarketingDashboards } from '@/server/integrations/marketing-sheets';
@@ -58,6 +60,22 @@ export default async function DeptPage({ params, searchParams }: Props) {
           <a href="/d/marketing?view=records" className="text-xs text-gray-400 hover:text-teal-300">Record list →</a>
         </div>
         <MarketingBoard dashboards={dashboards} initialBrand={sp.brand} initialMonth={sp.month} />
+      </div>
+    );
+  }
+  if (dept === 'cashflow' && sp.view !== 'records' && !sp.where) {
+    const cash = await cashflowSummary(company);
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="max-w-3xl">
+            <div className="kicker">Department data</div>
+            <h1 className="h-display mt-1 text-3xl">Cashflow / Accounts</h1>
+            <p className="mt-1 text-sm text-gray-400">Collections, receivables and ageing from the Andreal Accounts sheet. Updated daily at 06:00.</p>
+          </div>
+          <a href="/d/cashflow?view=records" className="text-xs text-gray-400 hover:text-teal-300">Invoice list →</a>
+        </div>
+        <CashflowBoard s={cash} />
       </div>
     );
   }

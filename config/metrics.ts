@@ -192,7 +192,7 @@ export const METRICS: Metric[] = [
 
   // ── Cashflow
   { id: 'cash_collections', label: 'Actual collections', dept: 'cashflow', unit: 'currency', kind: 'flow', better: 'higher', agg: 'sum',
-    help: 'Cash received in the period.', compute: (d, p) => sum(d.cashflow.filter((r) => inPeriod(r.entryDate, p)), 'actualCollections') },
+    help: 'Cash received in the period (Payment Response tab).', compute: (d, p) => sum(d.cashflow.filter((r) => inPeriod(r.entryDate, p)), 'actualCollections') },
   { id: 'cash_payments', label: 'Actual payments', dept: 'cashflow', unit: 'currency', kind: 'flow', better: 'lower', agg: 'sum',
     help: 'Cash paid out in the period.', compute: (d, p) => sum(d.cashflow.filter((r) => inPeriod(r.entryDate, p)), 'actualPayment') },
   { id: 'cash_net', label: 'Net cashflow', dept: 'cashflow', unit: 'currency', kind: 'flow', better: 'higher', agg: 'sum',
@@ -201,14 +201,14 @@ export const METRICS: Metric[] = [
       return sum(rows, 'actualCollections') - sum(rows, 'actualPayment');
     } },
   { id: 'cash_collection_efficiency', label: 'Collection efficiency', dept: 'cashflow', unit: 'percent', kind: 'flow', better: 'higher', agg: 'avg',
-    help: 'Collections ÷ collections due in the period.', compute: (d, p) => {
+    help: 'Collected ÷ (collected + dues) in the period — share of billed value actually received.', compute: (d, p) => {
       const rows = d.cashflow.filter((r) => inPeriod(r.entryDate, p));
       return div(sum(rows, 'actualCollections'), sum(rows, 'collectionsDue'), true);
     } },
   { id: 'cash_receivables', label: 'Total receivables', dept: 'cashflow', unit: 'currency', kind: 'stock', better: 'lower', agg: 'avg',
-    help: 'All ageing buckets on open invoices.', compute: (d) => ['rec0_30', 'rec31_60', 'rec61_90', 'rec90plus'].reduce((a, k) => a + sum(d.cashflow, k), 0) },
+    help: 'All ageing buckets on open invoices (current-year dues + previous-year outstanding).', compute: (d) => ['rec0_30', 'rec31_60', 'rec61_90', 'rec90plus'].reduce((a, k) => a + sum(d.cashflow, k), 0) },
   { id: 'cash_receivables_90', label: 'Receivables above 90 days', dept: 'cashflow', unit: 'currency', kind: 'stock', better: 'lower', agg: 'avg',
-    help: 'High-risk collection.', compute: (d) => sum(d.cashflow, 'rec90plus') },
+    help: 'High-risk collection: dues older than 90 days plus all previous-year outstanding.', compute: (d) => sum(d.cashflow, 'rec90plus') },
   { id: 'cash_gap_30', label: 'Cash gap next 30 days', dept: 'cashflow', unit: 'currency', kind: 'stock', better: 'lower', agg: 'avg',
     help: 'Projected shortfall over the next 30 days.', compute: (d) => sum(d.cashflow, 'cashGap30') },
   { id: 'cash_ceo_decisions', label: 'Cash decisions for CEO', dept: 'cashflow', unit: 'count', kind: 'stock', better: 'lower', agg: 'avg',
@@ -246,6 +246,7 @@ export const DEPT_PAGE_KPIS: Partial<Record<DeptKey, string[]>> = {
   marketing: ['mkt_latest_reach', 'mkt_latest_eng_rate', 'mkt_latest_followers', 'mkt_latest_traffic', 'mkt_seo_top10', 'mkt_watch'],
   hr: ['hr_headcount', 'hr_mis_score', 'hr_on_leave_today', 'hr_attendance', 'hr_leaves_month', 'hr_low_leave'],
   operations: ['ops_occupancy', 'ops_efficiency', 'ops_utilization', 'ops_tasks_overdue', 'ops_posting_not_done', 'ops_delayed_jobs'],
+  cashflow: ['cash_collections', 'cash_receivables', 'cash_receivables_90', 'cash_collection_efficiency'],
 };
 
 /** Where a KPI tile on a department page leads when clicked (drill-down list). */

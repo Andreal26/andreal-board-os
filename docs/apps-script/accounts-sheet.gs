@@ -22,6 +22,7 @@ function doGet(e) {
   const token = PropertiesService.getScriptProperties().getProperty('BOARD_OS_TOKEN');
   if (!token || !e || !e.parameter || e.parameter.token !== token) return json_({ error: 'unauthorized' });
   if (e.parameter.feed === 'sheets') return json_(readSheets_(JSON.parse(e.parameter.specs || '[]')));
+  if (e.parameter.feed === 'accounts') return json_(readAccounts_(e.parameter.tabs));
 
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sh = ss.getSheetByName(TAB);
@@ -89,6 +90,35 @@ function readSheets_(specs) {
     } catch (err) {
       out.sheets[spec.key] = { error: String(err && err.message || err) };
     }
+  });
+  return out;
+}
+
+/**
+ * Full named tabs of THIS accounts workbook, for Board OS Cashflow / Accounts.
+ * Default tabs: Payment Response (collections), Current Yr Payment Dues (this-year receivables), Outstanding (old dues).
+ * Reads every data row (no 400-row cap) and formats date cells as yyyy-MM-dd; trailing empty rows are dropped.
+ */
+function readAccounts_(tabsParam) {
+  var want = [];
+  try { want = JSON.parse(tabsParam || '[]'); } catch (err) {}
+  if (!want.length) want = ['Payment Response', 'Current Yr Payment Dues', 'Outstanding'];
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tz = ss.getSpreadsheetTimeZone();
+  var out = { fetchedAt: new Date().toISOString(), tabs: {} };
+  want.forEach(function (name) {
+    var sh = ss.getSheetByName(name);
+    if (!sh) { out.tabs[name] = { error: 'tab not found' }; return; }
+    var lastCol = sh.getLastColumn(), lastRow = sh.getLastRow();
+    var header = lastCol ? sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(String) : [];
+    var rows = [];
+    if (lastRow > 1 && lastCol) {
+      rows = sh.getRange(2, 1, lastRow - 1, lastCol).getValues().map(function (r) {
+        return r.map(function (v) { return v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : v; });
+      });
+      while (rows.length && rows[rows.length - 1].join('') === '') rows.pop();
+    }
+    out.tabs[name] = { header: header, rows: rows };
   });
   return out;
 }
