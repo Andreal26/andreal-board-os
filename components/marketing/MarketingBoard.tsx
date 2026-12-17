@@ -1,5 +1,6 @@
 'use client';
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { MktDashboard, MktTable } from '@/server/integrations/marketing-layout';
 
 const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -185,6 +186,23 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
   const [pick, setPick] = useState<string | undefined>(initialMonth);
   const month = pick === FY || (pick && months.includes(pick)) ? pick! : latest;
   const [view, setView] = useState<'mom' | 'month'>('mom');
+  const router = useRouter();
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState('');
+  const refresh = async () => {
+    setRefreshing(true); setRefreshMsg('');
+    try {
+      const res = await fetch('/api/integrations/marketing', { method: 'POST' });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) { setRefreshMsg(d?.error ? `Failed: ${d.error}` : 'Refresh failed'); return; }
+      setRefreshMsg(`Refreshed ${d.sheets ?? ''} sheets`);
+      router.refresh();
+    } catch {
+      setRefreshMsg('Refresh failed');
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const sync = (b: string, m?: string) => {
     const u = new URL(window.location.href);
@@ -234,11 +252,18 @@ export default function MarketingBoard({ dashboards, initialBrand, initialMonth 
           <button disabled={mi >= months.length - 1} onClick={() => chooseMonth(months[mi + 1])} className="rounded-md border border-ink-700 px-2 py-1 text-sm text-gray-300 hover:border-ink-500 disabled:opacity-30" aria-label="Next month">›</button>
         </div>
         {current && month !== FY && (
-          <div className="ml-auto flex overflow-hidden rounded-md border border-ink-700 text-xs">
+          <div className="flex overflow-hidden rounded-md border border-ink-700 text-xs">
             <button onClick={() => setView('mom')} className={`px-3 py-1.5 ${view === 'mom' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>Month on month</button>
             <button onClick={() => setView('month')} className={`px-3 py-1.5 ${view === 'month' ? 'bg-ink-700 text-white' : 'text-gray-400'}`}>vs last month</button>
           </div>
         )}
+        <div className="ml-auto flex items-center gap-2">
+          {refreshMsg && <span className="text-[11px] text-gray-400">{refreshMsg}</span>}
+          <button onClick={refresh} disabled={refreshing} title="Re-read every client dashboard sheet now"
+            className="inline-flex items-center gap-1.5 rounded-md border border-teal-500/40 bg-teal-400/10 px-3 py-1.5 text-xs font-medium text-teal-200 hover:bg-teal-400/20 disabled:opacity-50">
+            <span aria-hidden className={refreshing ? 'animate-spin' : ''}>↻</span> {refreshing ? 'Refreshing…' : 'Refresh all sheets'}
+          </button>
+        </div>
       </div>
 
       {current ? <BrandSheet d={current} month={month} view={view} /> : <AllBrands dashboards={dashboards} month={month} onOpen={chooseBrand} />}
