@@ -45,12 +45,13 @@ function annual(d: MktDashboard): Metrics | undefined {
   for (const k of ['followersFb', 'followersIg']) { const v = last.find((m) => m[k] !== undefined); if (v) out[k] = v[k]; }
   const rates = ms.map((m) => engRate(m)).filter((x): x is number => x !== undefined);
   if (rates.length) out.sheetEngagementRate = rates.reduce((a, b) => a + b, 0) / rates.length;
+  for (const k of ['avgEngagementTime', 'bounceRate']) { const v = ms.filter((m) => m[k] !== undefined); if (v.length) out[k] = v.reduce((a, m) => a + m[k], 0) / v.length; }
   return out;
 }
 const metricsFor = (d: MktDashboard, month: string) => (month === FY ? annual(d) : d.metrics[month]);
 const seoMonth = (d: MktDashboard, month: string) => (month === FY ? [...activeMonths(d)].reverse().find((m) => d.seo[m]) ?? '' : month);
 
-interface Card { label: string; value?: number; prev?: number; unit?: '₹' | '%' | 'x'; better?: 'higher' | 'lower'; note?: string; tone?: 'good' | 'bad' }
+interface Card { label: string; value?: number; prev?: number; unit?: '₹' | '%' | 'x' | 'sec'; better?: 'higher' | 'lower'; note?: string; tone?: 'good' | 'bad' }
 
 function cardsFor(d: MktDashboard, month: string): { section: string; cards: Card[] }[] {
   const fy = month === FY;
@@ -78,6 +79,8 @@ function cardsFor(d: MktDashboard, month: string): { section: string; cards: Car
       { label: 'Organic traffic', value: m?.organicTraffic, prev: p?.organicTraffic },
       { label: 'Keywords in top 10', value: s?.top10, prev: ps?.top10, note: s ? `of ${s.keywords} ranking` : undefined },
       { label: 'Average Google position', value: s?.avgRank ?? undefined, prev: ps?.avgRank ?? undefined, better: 'lower' },
+      { label: 'Avg engagement time', value: m?.avgEngagementTime, prev: p?.avgEngagementTime, unit: 'sec', better: 'higher' },
+      { label: 'Bounce rate', value: m?.bounceRate, prev: p?.bounceRate, unit: '%', better: 'lower' },
       { label: 'Keywords improved', value: s?.improved, note: s?.dropped ? `${s.dropped} dropped` : undefined, tone: s?.dropped ? 'bad' : undefined },
     ] },
     { section: 'Performance', cards: [
@@ -91,8 +94,9 @@ function cardsFor(d: MktDashboard, month: string): { section: string; cards: Car
   ];
 }
 
+const fmtDuration = (sec: number) => { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
 const showVal = (c: Card) => (c.value === undefined ? '—'
-  : c.unit === '₹' ? `₹${inr(c.value)}` : c.unit === '%' ? `${inr(c.value, 1)}%` : c.unit === 'x' ? `${inr(c.value, 1)}x` : inr(c.value, c.value % 1 ? 1 : 0));
+  : c.unit === '₹' ? `₹${inr(c.value)}` : c.unit === '%' ? `${inr(c.value, 1)}%` : c.unit === 'x' ? `${inr(c.value, 1)}x` : c.unit === 'sec' ? fmtDuration(c.value) : inr(c.value, c.value % 1 ? 1 : 0));
 
 function KCard({ c }: { c: Card }) {
   const has = c.value !== undefined && c.prev !== undefined && c.prev !== 0;
@@ -345,6 +349,8 @@ function AllBrands({ dashboards, month, onOpen }: { dashboards: MktDashboard[]; 
           ['Engagement rate', er !== undefined ? `${inr(er, 1)}%` : '—'],
           ['Follower growth', growth(m) !== undefined ? inr(growth(m)!) : '—'],
           ['Organic traffic', m?.organicTraffic !== undefined ? inr(m.organicTraffic) : '—'],
+          ['Avg engagement time', m?.avgEngagementTime !== undefined ? fmtDuration(m.avgEngagementTime) : '—'],
+          ['Bounce rate', m?.bounceRate !== undefined ? `${inr(m.bounceRate, 1)}%` : '—'],
           ['Keywords in top 10', s ? `${s.top10} of ${s.keywords}` : '—'],
           ['Business value', m?.revenueInfluenced !== undefined ? `₹${inr(m.revenueInfluenced)}` : '—'],
         ];

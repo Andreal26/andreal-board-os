@@ -80,6 +80,8 @@ const ROWS: [RegExp, string][] = [
   [/^[—–-]?\s*comments/i, 'comments'],
   [/^posts published/i, 'postsPublished'],
   [/^organic traffic/i, 'organicTraffic'],
+  [/^(average|avg\.?)\b.*engagement time/i, 'avgEngagementTime'],
+  [/^bounce rate/i, 'bounceRate'],
   [/^clicks/i, 'clicks'],
   [/^ad spend/i, 'actualSpend'],
   [/^(ad |paid |total )?leads/i, 'leads'],
@@ -91,6 +93,18 @@ const ROWS: [RegExp, string][] = [
 const SPLIT = /(facebook|instagram|\bfb\b|\big\b)/i;
 
 export interface MonthRow { month: string; data: Record<string, number> }
+
+/** Average engagement time → seconds. Accepts 83, "1m 23s", "1:23", "00:01:23", "47s", "2m". */
+export function durationSeconds(v: unknown): number | null {
+  const s = str(v).trim().toLowerCase();
+  if (!s || /^(n\/?a|-|—)$/i.test(s)) return null;
+  let m = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/); // h:mm:ss or m:ss
+  if (m) return m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+  m = s.match(/(?:(\d+(?:\.\d+)?)\s*h)?\s*(?:(\d+(?:\.\d+)?)\s*m(?!s))?\s*(?:(\d+(?:\.\d+)?)\s*s)?/);
+  if (m && (m[1] || m[2] || m[3])) return Math.round((+(m[1] || 0)) * 3600 + (+(m[2] || 0)) * 60 + (+(m[3] || 0)));
+  const x = Number(s.replace(/[,\s]/g, '')); // plain seconds
+  return Number.isFinite(x) ? x : null;
+}
 
 /** Parse one dashboard tab into month → metrics. */
 export function parseDashboardTab(values: string[][]): { title: string; months: MonthRow[] } {
@@ -108,7 +122,7 @@ export function parseDashboardTab(values: string[][]): { title: string; months: 
     if (['actualSpend', 'leads'].includes(field) && SPLIT.test(label) && !/total/i.test(label)) continue;
     cols.forEach((m, i) => {
       if (!m) return;
-      const v = cellNum(row[i]);
+      const v = field === 'avgEngagementTime' ? durationSeconds(row[i]) : cellNum(row[i]);
       if (v === null) return;
       const rec = byMonth.get(m) ?? {};
       if (rec[field] === undefined) rec[field] = v;
