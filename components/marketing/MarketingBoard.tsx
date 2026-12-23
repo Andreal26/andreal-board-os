@@ -284,7 +284,7 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
   const sel = fyView ? d.months.indexOf(activeMonths(d).at(-1) ?? '') : d.months.indexOf(month);
   const cols = fyView ? d.months.map((_, i) => i).filter((i) => i <= Math.max(sel, 0)) : view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
   const hasData = fyView ? activeMonths(d).length > 0 : activeMonths(d).includes(month);
-  const secKeys = new Set(d.sections.map((s) => s.key));
+  const secKeys = new Set<string>(d.sections.map((s) => s.key));
   const watch = hasData ? watchList(d, month) : [];
   const updated = d.settings.find(([k]) => /last updated/i.test(k))?.[1];
   const fy = d.settings.find(([k]) => /financial year/i.test(k))?.[1];
