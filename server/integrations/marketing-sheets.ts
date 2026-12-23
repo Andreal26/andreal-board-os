@@ -42,6 +42,7 @@ const DEFAULT_SHEETS = [
   '18zX4gS7rMWEl1zR2ZF3lYuBuI9rR7h_Rb9TLeSHJnc4',
   '1_IeJU5mslvQBFA6lLObW3z_Q9QJPV0FQjLE-dCHo57Y',
   '1GuqKvsr98oHhZVRmMnWlDzlhjYs4DWBskw0WiBYIeqw', // Added 23 Dec 2026: Samarth Elder Care
+  '1TwGR37TQpSxfc25a93Q4Wo0HMEUISUdrERgVi7rdvk0', // Added 23 Dec 2026: Mass Software Solutions (brand dashboard tab pending)
 ];
 export const marketingSheetIds = () =>
   [...new Set([...DEFAULT_SHEETS, ...(process.env.MARKETING_SHEET_IDS || '').split(',').map((s) => s.trim()).filter(Boolean)])];
