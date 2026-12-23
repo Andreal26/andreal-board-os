@@ -238,6 +238,16 @@ export async function syncMarketingSheets(): Promise<number> {
         benchmark, metrics: Object.fromEntries(parsed.months.map((m) => [m.month, m.data])), seo: Object.fromEntries(seo),
       });
     }
+    if (!dashTabs.length) {
+      // SEO-only brand (e.g. Mass Software Solutions): no full dashboard tab — surface just the SEO section.
+      const lay = buildLayout([], seoValues, settings);
+      if (lay.sections.some((s) => s.key === 'seo'))
+        layouts.push({
+          key: `${id}:SEO`, sheetId: id, brand, tab: 'SEO', name: brand,
+          title: lay.title || brand, months: lay.months, sections: lay.sections, settings: lay.settings,
+          benchmark, metrics: {}, seo: Object.fromEntries(seo),
+        });
+    }
     const dash = tabs.filter((t) => !SKIP_TABS.test(t.name)).map((t) => ({ tab: t.name, ...parseDashboardTab(t.values) })).filter((d) => d.months.length);
     for (const [di, d] of dash.entries()) {
       const name = dash.length > 1 ? `${brand} — ${d.tab}` : brand;

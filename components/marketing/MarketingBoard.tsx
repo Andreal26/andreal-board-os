@@ -94,6 +94,9 @@ function cardsFor(d: MktDashboard, month: string): { section: string; cards: Car
   ];
 }
 
+/** Card-group heading → section key, so a brand only shows the card groups for the sections its sheet has. */
+const SECTION_KEY: Record<string, string> = { Organic: 'organic', SEO: 'seo', Performance: 'paid' };
+
 const fmtDuration = (sec: number) => { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
 const showVal = (c: Card) => (c.value === undefined ? '—'
   : c.unit === '₹' ? `₹${inr(c.value)}` : c.unit === '%' ? `${inr(c.value, 1)}%` : c.unit === 'x' ? `${inr(c.value, 1)}x` : c.unit === 'sec' ? fmtDuration(c.value) : inr(c.value, c.value % 1 ? 1 : 0));
@@ -281,6 +284,7 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
   const sel = fyView ? d.months.indexOf(activeMonths(d).at(-1) ?? '') : d.months.indexOf(month);
   const cols = fyView ? d.months.map((_, i) => i).filter((i) => i <= Math.max(sel, 0)) : view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
   const hasData = fyView ? activeMonths(d).length > 0 : activeMonths(d).includes(month);
+  const secKeys = new Set(d.sections.map((s) => s.key));
   const watch = hasData ? watchList(d, month) : [];
   const updated = d.settings.find(([k]) => /last updated/i.test(k))?.[1];
   const fy = d.settings.find(([k]) => /financial year/i.test(k))?.[1];
@@ -304,7 +308,7 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
 
       {hasData && (
         <div className="grid gap-3 lg:grid-cols-3">
-          {cardsFor(d, month).map((g) => {
+          {cardsFor(d, month).filter((g) => secKeys.has(SECTION_KEY[g.section])).map((g) => {
             const shown = g.cards.filter((c) => c.value !== undefined);
             return (
               <div key={g.section}>
