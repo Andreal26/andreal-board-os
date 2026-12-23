@@ -91,7 +91,12 @@ const ROWS: [RegExp, string][] = [
   [/^(forms taken|registrations)/i, 'formsTaken'],
   [/^admissions/i, 'admissions'],
   [/^business value/i, 'revenueInfluenced'],
+  [/^roas/i, 'roas'],
 ];
+/** ROAS like "17.59x", "254x", "0", "1.03×" → number. */
+export function roasNum(v: unknown): number | null {
+  return cellNum(str(v).replace(/[x×]\s*$/i, ''));
+}
 const SPLIT = /(facebook|instagram|\bfb\b|\big\b)/i;
 
 export interface MonthRow { month: string; data: Record<string, number> }
@@ -124,7 +129,7 @@ export function parseDashboardTab(values: string[][]): { title: string; months: 
     if (['actualSpend', 'leads'].includes(field) && SPLIT.test(label) && !/total/i.test(label)) continue;
     cols.forEach((m, i) => {
       if (!m) return;
-      const v = field === 'avgEngagementTime' ? durationSeconds(row[i]) : cellNum(row[i]);
+      const v = field === 'avgEngagementTime' ? durationSeconds(row[i]) : field === 'roas' ? roasNum(row[i]) : cellNum(row[i]);
       if (v === null) return;
       const rec = byMonth.get(m) ?? {};
       if (rec[field] === undefined) rec[field] = v;

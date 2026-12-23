@@ -98,6 +98,7 @@ function cardsFor(d: MktDashboard, month: string): { section: string; cards: Car
 const SECTION_KEY: Record<string, string> = { Organic: 'organic', SEO: 'seo', Performance: 'paid' };
 
 const fmtDuration = (sec: number) => { const s = Math.round(sec); return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`; };
+const fmtRoas = (n: number) => `${inr(n, Number.isInteger(n) ? 0 : 2)}x`;
 const showVal = (c: Card) => (c.value === undefined ? '—'
   : c.unit === '₹' ? `₹${inr(c.value)}` : c.unit === '%' ? `${inr(c.value, 1)}%` : c.unit === 'x' ? `${inr(c.value, 1)}x` : c.unit === 'sec' ? fmtDuration(c.value) : inr(c.value, c.value % 1 ? 1 : 0));
 
@@ -285,6 +286,8 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
   const cols = fyView ? d.months.map((_, i) => i).filter((i) => i <= Math.max(sel, 0)) : view === 'month' ? [sel - 1, sel].filter((i) => i >= 0) : d.months.map((_, i) => i).filter((i) => i <= sel);
   const hasData = fyView ? activeMonths(d).length > 0 : activeMonths(d).includes(month);
   const secKeys = new Set<string>(d.sections.map((s) => s.key));
+  const roasMonth = fyView ? (activeMonths(d).at(-1) ?? '') : month;
+  const roas = d.metrics[roasMonth]?.roas;
   const watch = hasData ? watchList(d, month) : [];
   const updated = d.settings.find(([k]) => /last updated/i.test(k))?.[1];
   const fy = d.settings.find(([k]) => /financial year/i.test(k))?.[1];
@@ -305,6 +308,16 @@ function BrandSheet({ d, month, view }: { d: MktDashboard; month: string; view: 
           </ul>
         )}
       </div>
+
+      {roas !== undefined && (
+        <div className="card card-pad flex items-center justify-between gap-4 border-teal-400/40 bg-teal-500/10">
+          <div>
+            <div className="kicker text-teal-300">Return on Ad Spend · {monthName(roasMonth)}</div>
+            <div className="mt-0.5 text-xs text-gray-400">Revenue earned for every ₹1 spent on ads</div>
+          </div>
+          <div className="font-display text-4xl font-extrabold leading-none text-teal-300">{fmtRoas(roas)}</div>
+        </div>
+      )}
 
       {hasData && (
         <div className="grid gap-3 lg:grid-cols-3">
